@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import * as api from "@/data/api";
+import {
+  getActiveRecite,
+  setActiveRecite,
+  type ActiveRecite,
+} from "@/lib/sessionDraft";
+import type { Corpus } from "@/types/corpus";
+
+const KIND_LABEL: Record<ActiveRecite["kind"], string> = {
+  fresh: "今日新条 · 先读原文",
+  review: "复习 · 先读原文",
+  full: "全文 · 先读原文",
+};
+
+export default function PrepareReadPage() {
+  const router = useRouter();
+  const [active, setActive] = useState<ActiveRecite | null>(null);
+  const [corpus, setCorpus] = useState<Corpus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const value = getActiveRecite();
+      if (!value) {
+        router.replace("/");
+        return;
+      }
+      try {
+        const c = await api.getCorpus(value.corpusId);
+        if (cancelled) return;
+        if (!c) {
+          toast.error("语料不存在");
+          router.replace("/");
+          return;
+        }
+        setActive(value);
+        setCorpus(c);
+      } catch (error) {
+        toast.error("读取语料失败");
+        throw error;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
+
+  const canAddMore = useMemo(() => {
+    if (!active || !corpus || active.items.length === 0) return false;
+    const last = active.items[active.items.length - 1];
+    const index = corpus.items.findIndex((item) => item.id === last.id);
+    if (index < 0 || index >= corpus.items.length - 1) return false;
+    const next = corpus.items[index + 1];
+    return !active.items.some((item) => item.id === next.id);
+  }, [active, corpus]);
+
+  const addOne = () => {
+    if (!active || !corpus) return;
+    const last = active.items[active.items.length - 1];
+    const index = corpus.items.findIndex((item) => item.id === last.id);
+    if (index < 0 || index >= corpus.items.length - 1) {
+      toast.message("没有更多条文了");
+      return;
+    }
+    const next = corpus.items[index + 1];
+    if (active.items.some((item) => item.id === next.id)) {
+      toast.message("没有更多条文了");
+      return;
+    }
+    const nextActive: ActiveRecite = {
+      ...active,
+      items: [...active.items, next],
+    };
+    setActiveRecite(nextActive);
+    setActive(nextActive);
+    toast.success(`已加入 #${next.no ?? next.id}`);
+  };
+
+  if (!active || !corpus) {
+    return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
+  }
+
+  return (
+    <div className="flex min-h-[calc(100dvh-2rem)] flex-col">
+      <div className="mb-3">
+        <p className="text-sm text-muted-foreground">
+          {KIND_LABEL[active.kind]}
+        </p>
+        <h1 className="text-xl font-bold">先读一遍，再去背</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          本课 {active.items.length} 条
+        </p>
+      </div>
+      <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border-2 border-border bg-card p-4 pb-44">
+        {active.items.map((item) => (
+          <article key={item.id}>
+            <p className="mb-1 text-xs font-bold text-muted-foreground">
+              #{item.no ?? item.id}
+              {item.chapter ? ` · ${item.chapter}` : ""}
+            </p>
+            <p className="passage-text">{item.text}</p>
+            {item.note ? (
+              <p className="mt-1 text-sm text-muted-foreground">{item.note}</p>
+            ) : null}
+          </article>
+        ))}
+      </div>
+      <div className="fixed bottom-0 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 flex-col gap-2 border-t border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <Button
+          size="wide"
+          variant="secondary"
+          disabled={!canAddMore}
+          onClick={addOne}
+        >
+          再加一条
+        </Button>
+        <Button size="wide" onClick={() => router.push("/recite")}>
+          读完了，去背诵
+        </Button>
+      </div>
+    </div>
+  );
+}

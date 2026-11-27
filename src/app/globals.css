@@ -1,26 +1,154 @@
 @import "tailwindcss";
 
+/* class 策略暗色（非系统 media） */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f7f7f7;
+  --foreground: #3c3c3c;
+  --card: #ffffff;
+  --card-foreground: #3c3c3c;
+  --muted: #f0f0f0;
+  --muted-foreground: #777777;
+  --border: #e5e5e5;
+  --danger: #ff4b4b;
+  --streak: #ff9600;
+  --secondary-shadow: #cfcfcf;
+  --body-bg: #ececec;
+  --primary: #c9372c;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #912018;
+  --soft-primary: #fdecea;
+}
+
+.dark {
+  --background: #161616;
+  --foreground: #e8e8e8;
+  --card: #1e1e1e;
+  --card-foreground: #e8e8e8;
+  --muted: #2a2a2a;
+  --muted-foreground: #a3a3a3;
+  --border: #333333;
+  --danger: #f97066;
+  --streak: #ffb020;
+  --secondary-shadow: #0a0a0a;
+  --body-bg: #0f0f0f;
+}
+
+/* 伤寒 · 火 · 夏红 */
+:root,
+[data-classic="shanghan"] {
+  --primary: #c9372c;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #912018;
+  --soft-primary: #fdecea;
+}
+
+.dark,
+.dark[data-classic="shanghan"] {
+  --primary: #f04438;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #912018;
+  --soft-primary: #2b1210;
+}
+
+/* 内经 · 木 · 春绿 */
+[data-classic="neijing"] {
+  --primary: #187653;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #0f4d34;
+  --soft-primary: #e8f7ef;
+}
+
+.dark[data-classic="neijing"] {
+  --primary: #42d392;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #146344;
+  --soft-primary: #0f241c;
+}
+
+/* 金匮 · 金 · 秋金 */
+[data-classic="jingui"] {
+  --primary: #c48a00;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #8a6000;
+  --soft-primary: #fff6d8;
+}
+
+.dark[data-classic="jingui"] {
+  --primary: #d4a72c;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #a87400;
+  --soft-primary: #2a220c;
+}
+
+/* 难经 · 水 · 冬紫 */
+[data-classic="nanjing"] {
+  --primary: #6d28d9;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #4c1d95;
+  --soft-primary: #f3e8ff;
+}
+
+.dark[data-classic="nanjing"] {
+  --primary: #7c3aed;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #5b21b6;
+  --soft-primary: #1c1033;
+}
+
+/* 本草 · 土 · 赭（勿与金匮秋金混淆） */
+[data-classic="bencao"] {
+  --primary: #a67c52;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #6f5410;
+  --soft-primary: #f5ede3;
+}
+
+.dark[data-classic="bencao"] {
+  --primary: #d2a679;
+  --primary-foreground: #ffffff;
+  --primary-shadow: #8b6914;
+  --soft-primary: #2a2118;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-shadow: var(--primary-shadow);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-danger: var(--danger);
+  --color-streak: var(--streak);
+  --color-soft-primary: var(--soft-primary);
+  --color-secondary-shadow: var(--secondary-shadow);
   --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
 }
 
 body {
-  background: var(--background);
+  background: var(--body-bg);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+.passage-text {
+  font-size: 1.25rem;
+  line-height: 1.9;
+  font-weight: 600;
+  color: var(--foreground);
 }
