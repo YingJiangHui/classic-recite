@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { CompareLegend, ComparePassage } from "@/components/ComparePassage";
 import * as api from "@/data/api";
+import { applyScope, scopeLabel } from "@/domain/scope";
 import { setActiveRecite } from "@/lib/sessionDraft";
 import { formatDuration } from "@/lib/utils";
 import type { ReciteSession } from "@/types/corpus";
@@ -46,11 +47,17 @@ function ResultBody() {
         toast.error("找不到本次背诵的条文");
         return;
       }
+      const pool =
+        session.kind === "scope" && session.scope
+          ? applyScope(corpus, session.scope)
+          : undefined;
       setActiveRecite({
         corpusId: session.corpusId,
         kind: session.kind,
         mode: session.mode,
         items,
+        ...(session.scope ? { scope: session.scope } : {}),
+        ...(pool ? { poolItemIds: pool.map((item) => item.id) } : {}),
       });
       router.replace("/review");
     } catch (error) {
@@ -70,6 +77,11 @@ function ResultBody() {
       <div className="rounded-2xl border-2 border-primary bg-card p-6 text-center">
         <p className="text-sm font-bold text-primary">本课完成</p>
         <h1 className="mt-2 text-3xl font-bold">对照复习</h1>
+        {session.kind === "scope" && session.scope ? (
+          <p className="mt-2 text-sm font-bold text-primary">
+            篇章 · {scopeLabel(session.scope)}
+          </p>
+        ) : null}
         <p className="mt-3 text-muted-foreground">
           用时 {formatDuration(session.durationMs)} · 新计入完全背会{" "}
           {session.newPerfectCount} 次

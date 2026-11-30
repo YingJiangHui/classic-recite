@@ -174,7 +174,7 @@ export default function MemoryPage() {
         <Card>
           <CardTitle>语料加载中或失败</CardTitle>
           <CardDescription className="mt-1">
-            宋本伤寒论随应用内置。若长时间未出现，请刷新页面。
+            伤寒论、素问等语料随应用内置。若长时间未出现，请刷新页面。
           </CardDescription>
           <Button
             className="mt-4"

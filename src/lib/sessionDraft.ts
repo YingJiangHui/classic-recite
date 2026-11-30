@@ -1,4 +1,9 @@
-import type { CorpusItem, ReciteMode, SessionKind } from "@/types/corpus";
+import type {
+  CorpusItem,
+  PracticeScope,
+  ReciteMode,
+  SessionKind,
+} from "@/types/corpus";
 
 export type ActiveRecite = {
   corpusId: string;
@@ -6,6 +11,11 @@ export type ActiveRecite = {
   mode: ReciteMode;
   items: CorpusItem[];
   reviewRange?: "1" | "2" | "3" | "7" | "all";
+  /** 练习范围（kind=scope） */
+  scope?: PracticeScope;
+  /** 完整过滤池 id，供「再加一条」 */
+  poolItemIds?: string[];
+  shuffled?: boolean;
 };
 
 const KEY = "corpus-recite:active";

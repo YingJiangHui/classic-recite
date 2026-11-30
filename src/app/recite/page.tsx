@@ -15,6 +15,7 @@ import {
 import { createTimer } from "@/domain/timing";
 import { mergeSpeechSegment } from "@/domain/voiceDraft";
 import { formatDuration } from "@/lib/utils";
+import { scopeLabel } from "@/domain/scope";
 import {
   clearActiveRecite,
   getActiveRecite,
@@ -23,6 +24,16 @@ import {
 } from "@/lib/sessionDraft";
 import { createWebSpeechProvider } from "@/speech/webSpeechProvider";
 import type { ReciteMode, ReciteSession } from "@/types/corpus";
+
+function reciteKindLabel(active: ActiveRecite): string {
+  if (active.kind === "fresh") return "今日新条";
+  if (active.kind === "review") return "复习背诵";
+  if (active.kind === "full") return "全文背诵";
+  if (active.kind === "scope" && active.scope) {
+    return `篇章 · ${scopeLabel(active.scope)}`;
+  }
+  return "练习范围";
+}
 
 export default function RecitePage() {
   const router = useRouter();
@@ -146,6 +157,9 @@ export default function RecitePage() {
       durationMs,
       results,
       newPerfectCount: results.filter((r) => r.perfect).length,
+      ...(active.kind === "scope" && active.scope
+        ? { scope: active.scope }
+        : {}),
     };
 
     try {
@@ -206,11 +220,7 @@ export default function RecitePage() {
       <div className="mb-3 flex items-center justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">
-            {active.kind === "fresh"
-              ? "今日新条"
-              : active.kind === "review"
-                ? "复习背诵"
-                : "全文背诵"}
+            {reciteKindLabel(active)}
           </p>
           <h1 className="text-xl font-bold">背诵中</h1>
         </div>

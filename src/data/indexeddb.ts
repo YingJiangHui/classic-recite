@@ -1,7 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import {
-  BUILTIN_CORPUS_ID,
+  defaultBuiltinCorpusId,
   getBuiltinCorpus,
+  isBuiltinCorpusId,
   listBuiltinCorpora,
 } from "@/data/builtinCorpus";
 import {
@@ -48,8 +49,8 @@ function getDb() {
 }
 
 function withBuiltinCorpus(settings: Settings): Settings {
-  if (settings.activeCorpusId === BUILTIN_CORPUS_ID) return settings;
-  return { ...settings, activeCorpusId: BUILTIN_CORPUS_ID };
+  if (isBuiltinCorpusId(settings.activeCorpusId)) return settings;
+  return { ...settings, activeCorpusId: defaultBuiltinCorpusId() };
 }
 
 export async function listCorpora(): Promise<Corpus[]> {
@@ -57,8 +58,8 @@ export async function listCorpora(): Promise<Corpus[]> {
 }
 
 export async function getCorpus(id: string): Promise<Corpus | undefined> {
-  if (id !== BUILTIN_CORPUS_ID) return undefined;
-  return getBuiltinCorpus();
+  if (!isBuiltinCorpusId(id)) return undefined;
+  return getBuiltinCorpus(id);
 }
 
 export async function getSettings(): Promise<Settings> {

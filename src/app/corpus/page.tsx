@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import * as api from "@/data/api";
 import {
@@ -13,25 +14,35 @@ import { useTheme } from "@/theme/ThemeProvider";
 import type { Corpus, Settings } from "@/types/corpus";
 
 export default function CorpusPage() {
-  const { classicId } = useTheme();
+  const { classicId, setClassicId } = useTheme();
   const [corpora, setCorpora] = useState<Corpus[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+
+  const reload = async () => {
+    const [list, s] = await Promise.all([api.listCorpora(), api.getSettings()]);
+    setCorpora(list);
+    setSettings(s);
+  };
 
   useEffect(() => {
     void (async () => {
       try {
-        const [list, s] = await Promise.all([
-          api.listCorpora(),
-          api.getSettings(),
-        ]);
-        setCorpora(list);
-        setSettings(s);
+        await reload();
       } catch (error) {
         toast.error("读取语料失败");
         throw error;
       }
     })();
   }, []);
+
+  const activate = async (corpus: Corpus) => {
+    if (!settings) return;
+    const next = { ...settings, activeCorpusId: corpus.id };
+    await api.saveSettings(next);
+    setSettings(next);
+    setClassicId(classicIdFromCorpusId(corpus.id));
+    toast.success(`已启用：${corpus.title}`);
+  };
 
   if (!settings) {
     return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
@@ -44,7 +55,7 @@ export default function CorpusPage() {
       <Card>
         <CardTitle>内置说明</CardTitle>
         <CardDescription className="mt-1">
-          语料随应用内置，学习进度保存在本机。主题色按经典：当前为
+          语料随应用内置，学习进度按语料分别保存在本机。伤寒按条文；素问按整篇。主题色：
           {CLASSIC_LABEL[classicId]}。
         </CardDescription>
       </Card>
@@ -52,7 +63,7 @@ export default function CorpusPage() {
       <Card>
         <CardTitle>经典色板</CardTitle>
         <CardDescription className="mt-1">
-          启用对应语料后自动切换主色。本草土赭与金匮秋金已区分。
+          启用对应语料后自动切换主色。
         </CardDescription>
         <ul className="mt-3 space-y-2">
           {CLASSIC_IDS.map((id) => (
@@ -85,14 +96,24 @@ export default function CorpusPage() {
       {corpora.map((corpus) => {
         const active = settings.activeCorpusId === corpus.id;
         const mapped = classicIdFromCorpusId(corpus.id);
+        const unitHint = corpus.id === "suwen" ? "篇（整篇背）" : "条";
         return (
           <Card key={corpus.id}>
             <CardTitle>{corpus.title}</CardTitle>
             <CardDescription className="mt-1">
-              {corpus.id} · {corpus.items.length} 条 · 主题{" "}
+              {corpus.id} · {corpus.items.length} {unitHint} · 主题{" "}
               {CLASSIC_LABEL[mapped]}
               {active ? " · 当前启用" : ""}
             </CardDescription>
+            <Button
+              className="mt-3"
+              size="wide"
+              variant={active ? "default" : "secondary"}
+              disabled={active}
+              onClick={() => void activate(corpus)}
+            >
+              {active ? "已启用" : "启用"}
+            </Button>
           </Card>
         );
       })}

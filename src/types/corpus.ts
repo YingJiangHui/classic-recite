@@ -63,9 +63,13 @@ export type ItemSessionResult = {
   selfAssessed: boolean;
 };
 
-export type SessionKind = "fresh" | "review" | "full";
+export type SessionKind = "fresh" | "review" | "full" | "scope";
 
 export type ReciteMode = "write" | "recall" | "voice";
+
+/** 练习范围过滤器：篇章先行，标签/自定义集以后扩展 */
+export type PracticeScope =
+  { type: "chapter"; chapter: string } | { type: "all" };
 
 export type ReciteSession = {
   id: string;
@@ -78,6 +82,8 @@ export type ReciteSession = {
   durationMs: number;
   results: ItemSessionResult[];
   newPerfectCount: number;
+  /** scope 课时记录范围，便于结果页展示 */
+  scope?: PracticeScope;
 };
 
 export type ScheduleState = {

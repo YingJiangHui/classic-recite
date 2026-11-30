@@ -5,18 +5,33 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import * as api from "@/data/api";
+import { nextItemFromPool, scopeLabel } from "@/domain/scope";
 import {
   getActiveRecite,
   setActiveRecite,
   type ActiveRecite,
 } from "@/lib/sessionDraft";
-import type { Corpus } from "@/types/corpus";
+import type { Corpus, CorpusItem } from "@/types/corpus";
 
-const KIND_LABEL: Record<ActiveRecite["kind"], string> = {
-  fresh: "今日新条 · 先读原文",
-  review: "复习 · 先读原文",
-  full: "全文 · 先读原文",
-};
+function kindLabel(active: ActiveRecite): string {
+  if (active.kind === "fresh") return "今日新条 · 先读原文";
+  if (active.kind === "review") return "复习 · 先读原文";
+  if (active.kind === "full") return "全文 · 先读原文";
+  if (active.kind === "scope" && active.scope) {
+    return `篇章 · ${scopeLabel(active.scope)} · 先读原文`;
+  }
+  return "练习范围 · 先读原文";
+}
+
+function resolvePool(active: ActiveRecite, corpus: Corpus): CorpusItem[] {
+  if (active.poolItemIds?.length) {
+    const byId = new Map(corpus.items.map((item) => [item.id, item]));
+    return active.poolItemIds
+      .map((id) => byId.get(id))
+      .filter((item): item is CorpusItem => Boolean(item));
+  }
+  return corpus.items;
+}
 
 export default function PrepareReadPage() {
   const router = useRouter();
@@ -51,25 +66,20 @@ export default function PrepareReadPage() {
     };
   }, [router]);
 
-  const canAddMore = useMemo(() => {
-    if (!active || !corpus || active.items.length === 0) return false;
-    const last = active.items[active.items.length - 1];
-    const index = corpus.items.findIndex((item) => item.id === last.id);
-    if (index < 0 || index >= corpus.items.length - 1) return false;
-    const next = corpus.items[index + 1];
-    return !active.items.some((item) => item.id === next.id);
+  const pool = useMemo(() => {
+    if (!active || !corpus) return [];
+    return resolvePool(active, corpus);
   }, [active, corpus]);
 
+  const canAddMore = useMemo(() => {
+    if (!active || pool.length === 0) return false;
+    return nextItemFromPool({ pool, current: active.items }) !== null;
+  }, [active, pool]);
+
   const addOne = () => {
-    if (!active || !corpus) return;
-    const last = active.items[active.items.length - 1];
-    const index = corpus.items.findIndex((item) => item.id === last.id);
-    if (index < 0 || index >= corpus.items.length - 1) {
-      toast.message("没有更多条文了");
-      return;
-    }
-    const next = corpus.items[index + 1];
-    if (active.items.some((item) => item.id === next.id)) {
+    if (!active) return;
+    const next = nextItemFromPool({ pool, current: active.items });
+    if (!next) {
       toast.message("没有更多条文了");
       return;
     }
@@ -89,12 +99,11 @@ export default function PrepareReadPage() {
   return (
     <div className="flex min-h-[calc(100dvh-2rem)] flex-col">
       <div className="mb-3">
-        <p className="text-sm text-muted-foreground">
-          {KIND_LABEL[active.kind]}
-        </p>
+        <p className="text-sm text-muted-foreground">{kindLabel(active)}</p>
         <h1 className="text-xl font-bold">先读一遍，再去背</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           本课 {active.items.length} 条
+          {active.kind === "scope" ? ` · 池内 ${pool.length} 条` : ""}
         </p>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border-2 border-border bg-card p-4 pb-44">

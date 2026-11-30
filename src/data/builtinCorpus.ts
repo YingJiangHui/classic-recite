@@ -1,37 +1,82 @@
 import { validateCorpus } from "@/domain/corpusSchema";
+import { classicIdFromCorpusId } from "@/theme/classics";
 import type { Corpus } from "@/types/corpus";
 
-export const BUILTIN_CORPUS_ID = "shanghan-song";
-const BUILTIN_CORPUS_URL = "/samples/shanghan-song.json";
+export type BuiltinCorpusMeta = {
+  id: string;
+  url: string;
+  title: string;
+};
 
-let cache: Corpus | null = null;
-let loading: Promise<Corpus> | null = null;
+/** 内置语料清单（应用磁盘 / public/samples） */
+export const BUILTIN_CORPORA: BuiltinCorpusMeta[] = [
+  {
+    id: "shanghan-song",
+    url: "/samples/shanghan-song.json",
+    title: "宋本伤寒论",
+  },
+  {
+    id: "suwen",
+    url: "/samples/suwen.json",
+    title: "黄帝内经·素问",
+  },
+];
 
-export async function getBuiltinCorpus(): Promise<Corpus> {
-  if (cache) return cache;
-  if (!loading) {
-    loading = (async () => {
-      const res = await fetch(BUILTIN_CORPUS_URL);
+/** @deprecated 兼容旧调用：默认伤寒 */
+export const BUILTIN_CORPUS_ID = BUILTIN_CORPORA[0].id;
+
+const DEFAULT_ACTIVE_CORPUS_ID = BUILTIN_CORPORA[0].id;
+
+const cache = new Map<string, Corpus>();
+const loading = new Map<string, Promise<Corpus>>();
+
+export function isBuiltinCorpusId(id: string | null | undefined): boolean {
+  return Boolean(id && BUILTIN_CORPORA.some((c) => c.id === id));
+}
+
+export function defaultBuiltinCorpusId(): string {
+  return DEFAULT_ACTIVE_CORPUS_ID;
+}
+
+async function loadCorpus(meta: BuiltinCorpusMeta): Promise<Corpus> {
+  const hit = cache.get(meta.id);
+  if (hit) return hit;
+
+  let pending = loading.get(meta.id);
+  if (!pending) {
+    pending = (async () => {
+      const res = await fetch(meta.url);
       if (!res.ok) {
-        throw new Error(`加载内置语料失败：${res.status}`);
+        throw new Error(`加载内置语料失败：${meta.id} (${res.status})`);
       }
       const json: unknown = await res.json();
       const validated = validateCorpus(json);
       if (!validated.ok) {
         throw new Error(validated.errors.join("；"));
       }
-      if (validated.corpus.id !== BUILTIN_CORPUS_ID) {
-        throw new Error(`内置语料 id 应为 ${BUILTIN_CORPUS_ID}`);
+      if (validated.corpus.id !== meta.id) {
+        throw new Error(`内置语料 id 应为 ${meta.id}`);
       }
-      cache = validated.corpus;
-      return cache;
+      cache.set(meta.id, validated.corpus);
+      return validated.corpus;
     })().finally(() => {
-      loading = null;
+      loading.delete(meta.id);
     });
+    loading.set(meta.id, pending);
   }
-  return loading;
+  return pending;
+}
+
+export async function getBuiltinCorpus(id?: string): Promise<Corpus> {
+  const targetId = id && isBuiltinCorpusId(id) ? id : DEFAULT_ACTIVE_CORPUS_ID;
+  const meta = BUILTIN_CORPORA.find((c) => c.id === targetId)!;
+  return loadCorpus(meta);
 }
 
 export async function listBuiltinCorpora(): Promise<Corpus[]> {
-  return [await getBuiltinCorpus()];
+  return Promise.all(BUILTIN_CORPORA.map((meta) => loadCorpus(meta)));
+}
+
+export function classicForCorpusId(corpusId: string) {
+  return classicIdFromCorpusId(corpusId);
 }
