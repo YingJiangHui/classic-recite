@@ -2,8 +2,7 @@ import type { Corpus, CorpusItem, PracticeScope } from "@/types/corpus";
 
 export const UNCHAPTERED_LABEL = "未分篇";
 
-export const SCOPE_LIMIT_OPTIONS = [3, 5, 10, "all"] as const;
-export type ScopeLimitOption = (typeof SCOPE_LIMIT_OPTIONS)[number];
+export type ScopeLimitOption = number | "all";
 
 export type ChapterGroup = {
   chapter: string;

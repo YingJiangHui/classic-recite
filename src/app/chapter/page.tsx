@@ -6,22 +6,24 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import * as api from "@/data/api";
+import { resolvePracticeConfig } from "@/domain/practiceConfig";
 import {
   applyScope,
   groupByChapter,
   pickFromPool,
   resolveLimitCount,
-  SCOPE_LIMIT_OPTIONS,
-  type ScopeLimitOption,
 } from "@/domain/scope";
 import { setActiveRecite } from "@/lib/sessionDraft";
 import type { Corpus, PracticeScope } from "@/types/corpus";
+
+type LessonLimit = number | "all";
 
 export default function ChapterPracticePage() {
   const router = useRouter();
   const [corpus, setCorpus] = useState<Corpus | null>(null);
   const [selectedChapter, setSelectedChapter] = useState<string | null>(null);
-  const [limit, setLimit] = useState<ScopeLimitOption>("all");
+  const [limit, setLimit] = useState<LessonLimit>("all");
+  const [customLimit, setCustomLimit] = useState("");
   const [shuffled, setShuffled] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -37,6 +39,10 @@ export default function ChapterPracticePage() {
         setCorpus(c ?? null);
         const groups = c ? groupByChapter(c.items) : [];
         if (groups.length > 0) setSelectedChapter(groups[0].chapter);
+        if (c) {
+          const practice = resolvePracticeConfig(c);
+          setLimit(practice.dailyCountDefault);
+        }
       } catch (error) {
         toast.error("读取语料失败");
         throw error;
@@ -45,6 +51,11 @@ export default function ChapterPracticePage() {
       }
     })();
   }, []);
+
+  const practice = useMemo(
+    () => (corpus ? resolvePracticeConfig(corpus) : null),
+    [corpus],
+  );
 
   const groups = useMemo(
     () => (corpus ? groupByChapter(corpus.items) : []),
@@ -94,7 +105,7 @@ export default function ChapterPracticePage() {
     return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
   }
 
-  if (!corpus) {
+  if (!corpus || !practice) {
     return (
       <div className="space-y-4 pt-6">
         <h1 className="text-2xl font-bold">篇章练习</h1>
@@ -143,7 +154,7 @@ export default function ChapterPracticePage() {
               >
                 <span className="pr-2">{group.chapter}</span>
                 <span className="shrink-0 text-muted-foreground">
-                  {group.items.length} 条
+                  {group.items.length} {practice.unitLabel}
                 </span>
               </button>
             );
@@ -152,21 +163,60 @@ export default function ChapterPracticePage() {
       </Card>
 
       <Card>
-        <CardTitle>本课条数</CardTitle>
+        <CardTitle>本课数量</CardTitle>
         <CardDescription className="mt-1">
-          从本篇 {pool.length} 条中截取；不足则取全篇。
+          从本篇 {pool.length} {practice.unitLabel}中截取；不足则取全篇。
         </CardDescription>
         <div className="mt-3 flex flex-wrap gap-2">
-          {SCOPE_LIMIT_OPTIONS.map((option) => (
+          {practice.dailyCountOptions.map((n) => (
             <Button
-              key={String(option)}
-              variant={limit === option ? "default" : "secondary"}
-              onClick={() => setLimit(option)}
+              key={n}
+              variant={limit === n ? "default" : "secondary"}
+              onClick={() => {
+                setLimit(n);
+                setCustomLimit("");
+              }}
             >
-              {option === "all" ? "全篇" : option}
+              {n}
             </Button>
           ))}
+          <Button
+            variant={limit === "all" ? "default" : "secondary"}
+            onClick={() => {
+              setLimit("all");
+              setCustomLimit("");
+            }}
+          >
+            全篇
+          </Button>
         </div>
+        {practice.allowCustomDailyCount !== false ? (
+          <div className="mt-3 flex gap-2">
+            <input
+              type="number"
+              min={1}
+              inputMode="numeric"
+              placeholder="自定义"
+              value={customLimit}
+              onChange={(e) => setCustomLimit(e.target.value)}
+              className="min-h-11 flex-1 rounded-2xl border-2 border-border bg-card px-3 text-base font-bold text-foreground outline-none focus:border-primary"
+            />
+            <Button
+              variant="secondary"
+              disabled={!customLimit.trim()}
+              onClick={() => {
+                const n = Number(customLimit);
+                if (!Number.isInteger(n) || n <= 0) {
+                  toast.message("请输入正整数");
+                  return;
+                }
+                setLimit(n);
+              }}
+            >
+              确定
+            </Button>
+          </div>
+        ) : null}
       </Card>
 
       <Card>
@@ -196,7 +246,7 @@ export default function ChapterPracticePage() {
           disabled={!scope || pool.length === 0}
           onClick={startLesson}
         >
-          先读再背（{lessonCount} 条）
+          先读再背（{lessonCount} {practice.unitLabel}）
         </Button>
       </div>
     </div>

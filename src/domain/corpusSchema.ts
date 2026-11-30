@@ -1,11 +1,78 @@
-import { CORPUS_SCHEMA_VERSION, type Corpus, type CorpusItem } from "@/types/corpus";
+import {
+  CORPUS_SCHEMA_VERSION,
+  type Corpus,
+  type CorpusItem,
+  type CorpusPractice,
+  type PracticeUnit,
+} from "@/types/corpus";
 
 export type CorpusValidation =
-  | { ok: true; corpus: Corpus }
-  | { ok: false; errors: string[] };
+  { ok: true; corpus: Corpus } | { ok: false; errors: string[] };
+
+const PRACTICE_UNITS: PracticeUnit[] = [
+  "clause",
+  "chapter",
+  "nan",
+  "herb",
+  "formula",
+];
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+function parsePractice(
+  raw: unknown,
+  errors: string[],
+): CorpusPractice | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== "object") {
+    errors.push("practice 必须是对象");
+    return undefined;
+  }
+  const data = raw as Record<string, unknown>;
+  if (
+    !isNonEmptyString(data.unit) ||
+    !(PRACTICE_UNITS as string[]).includes(data.unit)
+  ) {
+    errors.push(
+      `practice.unit 必须是 ${PRACTICE_UNITS.map((u) => `"${u}"`).join(" | ")}`,
+    );
+  }
+  if (!isNonEmptyString(data.unitLabel)) {
+    errors.push("practice.unitLabel 必须是非空字符串");
+  }
+  if (
+    !Array.isArray(data.dailyCountOptions) ||
+    data.dailyCountOptions.length === 0
+  ) {
+    errors.push("practice.dailyCountOptions 必须是非空数字数组");
+  }
+  const options = Array.isArray(data.dailyCountOptions)
+    ? data.dailyCountOptions
+        .map((n) => Number(n))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    : [];
+  if (Array.isArray(data.dailyCountOptions) && options.length === 0) {
+    errors.push("practice.dailyCountOptions 需包含正整数");
+  }
+  const dailyCountDefault = Number(data.dailyCountDefault);
+  if (!Number.isInteger(dailyCountDefault) || dailyCountDefault <= 0) {
+    errors.push("practice.dailyCountDefault 必须是正整数");
+  }
+
+  if (errors.some((e) => e.startsWith("practice."))) return undefined;
+
+  return {
+    unit: data.unit as PracticeUnit,
+    unitLabel: String(data.unitLabel),
+    dailyCountOptions: [...new Set(options)].sort((a, b) => a - b),
+    dailyCountDefault,
+    allowCustomDailyCount:
+      data.allowCustomDailyCount === undefined
+        ? true
+        : Boolean(data.allowCustomDailyCount),
+  };
 }
 
 export function validateCorpus(input: unknown): CorpusValidation {
@@ -23,6 +90,8 @@ export function validateCorpus(input: unknown): CorpusValidation {
   if (!Array.isArray(data.items) || data.items.length === 0) {
     errors.push("items 必须是非空数组");
   }
+
+  const practice = parsePractice(data.practice, errors);
 
   const ids = new Set<string>();
   const items: CorpusItem[] = [];
@@ -65,6 +134,7 @@ export function validateCorpus(input: unknown): CorpusValidation {
       id: String(data.id),
       title: String(data.title),
       items,
+      ...(practice ? { practice } : {}),
     },
   };
 }
@@ -73,6 +143,13 @@ export const CORPUS_TEMPLATE: Corpus = {
   schemaVersion: CORPUS_SCHEMA_VERSION,
   id: "example-corpus",
   title: "示例语料",
+  practice: {
+    unit: "clause",
+    unitLabel: "条",
+    dailyCountOptions: [1, 3, 5, 10],
+    dailyCountDefault: 3,
+    allowCustomDailyCount: true,
+  },
   items: [
     {
       id: "item-1",

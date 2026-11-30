@@ -9,9 +9,14 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import * as api from "@/data/api";
 import {
+  clampDailyCount,
+  resolvePracticeConfig,
+} from "@/domain/practiceConfig";
+import {
   countMasteredItems,
   getFreshItems,
   getReviewItems,
+  resolveDailyNewCountForCorpus,
   sumPerfectCount,
 } from "@/domain/schedule";
 import { formatDuration } from "@/lib/utils";
@@ -39,8 +44,8 @@ export default function TodayPage() {
     void (async () => {
       try {
         const s = await api.getSettings();
-        setSettings(s);
         if (!s.activeCorpusId) {
+          setSettings(s);
           setLoading(false);
           return;
         }
@@ -50,6 +55,26 @@ export default function TodayPage() {
           api.listMastery(s.activeCorpusId),
           api.listSessions(s.activeCorpusId),
         ]);
+        let nextSettings = s;
+        if (c) {
+          const practice = resolvePracticeConfig(c);
+          const dailyNewCount = clampDailyCount(
+            resolveDailyNewCountForCorpus(s, c.id, practice.dailyCountDefault),
+            practice,
+          );
+          if (dailyNewCount !== s.dailyNewCount) {
+            nextSettings = {
+              ...s,
+              dailyNewCount,
+              dailyNewCountByCorpus: {
+                ...(s.dailyNewCountByCorpus ?? {}),
+                [c.id]: dailyNewCount,
+              },
+            };
+            await api.saveSettings(nextSettings);
+          }
+        }
+        setSettings(nextSettings);
         setCorpus(c ?? null);
         setSchedule(sch);
         setMastery(m);
@@ -179,7 +204,9 @@ export default function TodayPage() {
       <Card>
         <CardTitle>今日新条</CardTitle>
         <CardDescription className="mt-1">
-          每天 {settings.dailyNewCount} 条；未背到的会留到下次篇首。
+          每天 {settings.dailyNewCount}{" "}
+          {resolvePracticeConfig(corpus).unitLabel}
+          ；未背到的会留到下次篇首。
         </CardDescription>
         <div className="mt-3 flex flex-wrap gap-2">
           {freshItems.length === 0 ? (

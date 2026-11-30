@@ -16,5 +16,17 @@
       "chapter": "辨太阳病脉证并治上",
       "text": "太阳病，发热，汗出，恶风，脉缓者，名为中风。"
     }
-  ]
+  ],
+  "practice": {
+    "unit": "clause",
+    "unitLabel": "条",
+    "dailyCountOptions": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "dailyCountDefault": 3,
+    "allowCustomDailyCount": true
+  }
 }

@@ -2601,5 +2601,17 @@
       "chapter": "辨阴阳易差后劳复病脉证并治",
       "text": "病人脉已解，而日暮微烦，以病新差，人强与谷，脾胃气尚弱，不能消谷，故令微烦，损谷则愈。"
     }
-  ]
+  ],
+  "practice": {
+    "unit": "clause",
+    "unitLabel": "条",
+    "dailyCountOptions": [
+      1,
+      3,
+      5,
+      10
+    ],
+    "dailyCountDefault": 3,
+    "allowCustomDailyCount": true
+  }
 }

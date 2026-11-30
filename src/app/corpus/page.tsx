@@ -6,6 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import * as api from "@/data/api";
 import {
+  clampDailyCount,
+  resolvePracticeConfig,
+} from "@/domain/practiceConfig";
+import { resolveDailyNewCountForCorpus } from "@/domain/schedule";
+import {
   CLASSIC_IDS,
   CLASSIC_LABEL,
   classicIdFromCorpusId,
@@ -37,7 +42,24 @@ export default function CorpusPage() {
 
   const activate = async (corpus: Corpus) => {
     if (!settings) return;
-    const next = { ...settings, activeCorpusId: corpus.id };
+    const practice = resolvePracticeConfig(corpus);
+    const dailyNewCount = clampDailyCount(
+      resolveDailyNewCountForCorpus(
+        settings,
+        corpus.id,
+        practice.dailyCountDefault,
+      ),
+      practice,
+    );
+    const next: Settings = {
+      ...settings,
+      activeCorpusId: corpus.id,
+      dailyNewCount,
+      dailyNewCountByCorpus: {
+        ...(settings.dailyNewCountByCorpus ?? {}),
+        [corpus.id]: dailyNewCount,
+      },
+    };
     await api.saveSettings(next);
     setSettings(next);
     setClassicId(classicIdFromCorpusId(corpus.id));
@@ -96,12 +118,13 @@ export default function CorpusPage() {
       {corpora.map((corpus) => {
         const active = settings.activeCorpusId === corpus.id;
         const mapped = classicIdFromCorpusId(corpus.id);
-        const unitHint = corpus.id === "suwen" ? "篇（整篇背）" : "条";
+        const practice = resolvePracticeConfig(corpus);
         return (
           <Card key={corpus.id}>
             <CardTitle>{corpus.title}</CardTitle>
             <CardDescription className="mt-1">
-              {corpus.id} · {corpus.items.length} {unitHint} · 主题{" "}
+              {corpus.id} · {corpus.items.length} {practice.unitLabel} ·
+              每日默认 {practice.dailyCountDefault} · 主题{" "}
               {CLASSIC_LABEL[mapped]}
               {active ? " · 当前启用" : ""}
             </CardDescription>

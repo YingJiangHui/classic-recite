@@ -69,6 +69,13 @@ const corpus = {
   schemaVersion: "1.0",
   id: "suwen",
   title: "黄帝内经·素问",
+  practice: {
+    unit: "chapter",
+    unitLabel: "篇",
+    dailyCountOptions: [1, 3, 5],
+    dailyCountDefault: 1,
+    allowCustomDailyCount: true,
+  },
   items,
 };
 

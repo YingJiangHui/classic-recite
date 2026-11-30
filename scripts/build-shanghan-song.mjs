@@ -101,6 +101,13 @@ const corpus = {
   schemaVersion: "1.0",
   id: "shanghan-song",
   title: "宋本伤寒论",
+  practice: {
+    unit: "clause",
+    unitLabel: "条",
+    dailyCountOptions: [1, 3, 5, 10],
+    dailyCountDefault: 3,
+    allowCustomDailyCount: true,
+  },
   items,
 };
 

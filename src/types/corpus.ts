@@ -8,11 +8,26 @@ export type CorpusItem = {
   note?: string;
 };
 
+/** 背诵单位：条辩 / 整篇 / 难 / 药味 / 方证 */
+export type PracticeUnit = "clause" | "chapter" | "nan" | "herb" | "formula";
+
+/** 写入每本语料 JSON 的练习配置 */
+export type CorpusPractice = {
+  unit: PracticeUnit;
+  /** 展示用：条 / 篇 / 难 / 味 / 方 */
+  unitLabel: string;
+  dailyCountOptions: number[];
+  dailyCountDefault: number;
+  /** 是否允许自定义数量，默认 true */
+  allowCustomDailyCount?: boolean;
+};
+
 export type Corpus = {
   schemaVersion: string;
   id: string;
   title: string;
   items: CorpusItem[];
+  practice?: CorpusPractice;
 };
 
 export type ColorMode = "light" | "dark" | "system";
@@ -22,6 +37,8 @@ export type Settings = {
   activeCorpusId: string | null;
   /** 外观：浅色 / 暗夜 / 跟随系统 */
   colorMode: ColorMode;
+  /** 各语料各自的每日记忆量 */
+  dailyNewCountByCorpus?: Record<string, number>;
 };
 
 export type ItemMastery = {

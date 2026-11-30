@@ -8,8 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import * as api from "@/data/api";
 import {
+  clampDailyCount,
+  resolvePracticeConfig,
+} from "@/domain/practiceConfig";
+import {
   countMasteredItems,
-  DAILY_NEW_COUNT_OPTIONS,
   getFreshItems,
   sumPerfectCount,
 } from "@/domain/schedule";
@@ -42,6 +45,7 @@ export default function MemoryPage() {
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
   const [mastery, setMastery] = useState<ItemMastery[]>([]);
   const [duration, setDuration] = useState(0);
+  const [customDaily, setCustomDaily] = useState("");
 
   const reload = async () => {
     const s = await api.getSettings();
@@ -76,12 +80,22 @@ export default function MemoryPage() {
     })();
   }, []);
 
-  const saveDaily = async (dailyNewCount: number) => {
-    if (!settings) return;
-    const next = { ...settings, dailyNewCount };
+  const saveDaily = async (rawCount: number) => {
+    if (!settings || !corpus) return;
+    const practice = resolvePracticeConfig(corpus);
+    const dailyNewCount = clampDailyCount(rawCount, practice);
+    const next: Settings = {
+      ...settings,
+      dailyNewCount,
+      dailyNewCountByCorpus: {
+        ...(settings.dailyNewCountByCorpus ?? {}),
+        [corpus.id]: dailyNewCount,
+      },
+    };
     await api.saveSettings(next);
     setSettings(next);
-    toast.success("已保存每天条数");
+    setCustomDaily("");
+    toast.success(`已保存每天 ${dailyNewCount} ${practice.unitLabel}`);
   };
 
   if (!settings) {
@@ -110,23 +124,54 @@ export default function MemoryPage() {
         )}
       </div>
 
-      <Card>
-        <CardTitle>每天新条数</CardTitle>
-        <CardDescription className="mt-1">
-          控制背诵模块「今日新条」一次取几条。未背到的会顺延。
-        </CardDescription>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {DAILY_NEW_COUNT_OPTIONS.map((n) => (
-            <Button
-              key={n}
-              variant={settings.dailyNewCount === n ? "default" : "secondary"}
-              onClick={() => void saveDaily(n)}
-            >
-              {n}
-            </Button>
-          ))}
-        </div>
-      </Card>
+      {corpus ? (
+        <Card>
+          <CardTitle>
+            每天记忆量（{resolvePracticeConfig(corpus).unitLabel}）
+          </CardTitle>
+          <CardDescription className="mt-1">
+            按当前语料「{corpus.title}」配置。未背到的会顺延。
+          </CardDescription>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {resolvePracticeConfig(corpus).dailyCountOptions.map((n) => (
+              <Button
+                key={n}
+                variant={settings.dailyNewCount === n ? "default" : "secondary"}
+                onClick={() => void saveDaily(n)}
+              >
+                {n}
+              </Button>
+            ))}
+          </div>
+          {resolvePracticeConfig(corpus).allowCustomDailyCount !== false ? (
+            <div className="mt-3 flex gap-2">
+              <input
+                type="number"
+                min={1}
+                inputMode="numeric"
+                placeholder="自定义"
+                value={customDaily}
+                onChange={(e) => setCustomDaily(e.target.value)}
+                className="min-h-11 flex-1 rounded-2xl border-2 border-border bg-card px-3 text-base font-bold text-foreground outline-none focus:border-primary"
+              />
+              <Button
+                variant="secondary"
+                disabled={!customDaily.trim()}
+                onClick={() => {
+                  const n = Number(customDaily);
+                  if (!Number.isInteger(n) || n <= 0) {
+                    toast.message("请输入正整数");
+                    return;
+                  }
+                  void saveDaily(n);
+                }}
+              >
+                确定
+              </Button>
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card>
         <CardTitle>外观</CardTitle>

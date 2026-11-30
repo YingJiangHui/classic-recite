@@ -17,7 +17,8 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
   const hideTab =
     pathname.startsWith("/recite") ||
     pathname.startsWith("/review") ||
-    pathname.startsWith("/result");
+    pathname.startsWith("/result") ||
+    pathname.startsWith("/chapter");
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-background text-foreground">

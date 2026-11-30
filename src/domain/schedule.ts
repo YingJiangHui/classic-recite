@@ -9,30 +9,55 @@ import type {
   Settings,
 } from "@/types/corpus";
 
-export const DAILY_NEW_COUNT_OPTIONS = [1, 3, 5, 10, 20] as const;
+/** @deprecated 全局兜底；优先用语料 practice.dailyCountOptions */
+export const DAILY_NEW_COUNT_OPTIONS = [1, 3, 5, 10] as const;
 
 export function createDefaultSettings(): Settings {
   return {
     dailyNewCount: 3,
     activeCorpusId: null,
     colorMode: DEFAULT_COLOR_MODE,
+    dailyNewCountByCorpus: {},
   };
 }
 
 export function normalizeSettings(settings: Settings): Settings {
-  const dailyNewCount = (DAILY_NEW_COUNT_OPTIONS as readonly number[]).includes(
-    settings.dailyNewCount,
-  )
-    ? settings.dailyNewCount
-    : 3;
+  const dailyNewCount =
+    Number.isInteger(settings.dailyNewCount) && settings.dailyNewCount > 0
+      ? settings.dailyNewCount
+      : 3;
   const colorMode = isColorMode(settings.colorMode)
     ? settings.colorMode
     : DEFAULT_COLOR_MODE;
+  const dailyNewCountByCorpus =
+    settings.dailyNewCountByCorpus &&
+    typeof settings.dailyNewCountByCorpus === "object"
+      ? { ...settings.dailyNewCountByCorpus }
+      : {};
   return {
     ...settings,
     dailyNewCount,
     colorMode,
+    dailyNewCountByCorpus,
   };
+}
+
+/** 读取某语料每日量：个人设置 > 语料默认 */
+export function resolveDailyNewCountForCorpus(
+  settings: Settings,
+  corpusId: string,
+  fallbackDefault = 3,
+): number {
+  const saved = settings.dailyNewCountByCorpus?.[corpusId];
+  if (Number.isInteger(saved) && (saved as number) > 0) return saved as number;
+  if (
+    settings.activeCorpusId === corpusId &&
+    Number.isInteger(settings.dailyNewCount) &&
+    settings.dailyNewCount > 0
+  ) {
+    return settings.dailyNewCount;
+  }
+  return fallbackDefault;
 }
 
 export function createSchedule(corpusId: string): ScheduleState {
