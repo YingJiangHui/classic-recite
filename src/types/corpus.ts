@@ -32,6 +32,9 @@ export type Corpus = {
 
 export type ColorMode = "light" | "dark" | "system";
 
+/** 划分方式：顺序按条 / 按篇章（预留标签） */
+export type DivisionMode = "sequential" | "chapter"; // | "tags"
+
 export type Settings = {
   dailyNewCount: number;
   activeCorpusId: string | null;
@@ -39,6 +42,10 @@ export type Settings = {
   colorMode: ColorMode;
   /** 各语料各自的每日记忆量 */
   dailyNewCountByCorpus?: Record<string, number>;
+  /** 当前启用语料的划分方式 */
+  divisionMode: DivisionMode;
+  /** 各语料各自的划分方式 */
+  divisionModeByCorpus?: Record<string, DivisionMode>;
 };
 
 export type ItemMastery = {
@@ -109,6 +116,10 @@ export type ScheduleState = {
   pendingItemIds: string[];
   streak: number;
   lastFreshDay: string | null;
+  /** 篇章模式：groupByChapter 下标游标 */
+  nextChapterIndex: number;
+  /** 篇章模式：未完成篇名 */
+  pendingChapterKeys: string[];
 };
 
 export type AppExport = {

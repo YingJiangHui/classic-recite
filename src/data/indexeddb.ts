@@ -8,6 +8,7 @@ import {
 import {
   createDefaultSettings,
   createSchedule,
+  normalizeSchedule,
   normalizeSettings,
 } from "@/domain/schedule";
 import type {
@@ -90,12 +91,13 @@ export async function saveSettings(settings: Settings): Promise<void> {
 
 export async function getSchedule(corpusId: string): Promise<ScheduleState> {
   const db = await getDb();
-  return (await db.get("schedules", corpusId)) ?? createSchedule(corpusId);
+  const raw = await db.get("schedules", corpusId);
+  return normalizeSchedule(raw ?? createSchedule(corpusId));
 }
 
 export async function saveSchedule(schedule: ScheduleState): Promise<void> {
   const db = await getDb();
-  await db.put("schedules", schedule);
+  await db.put("schedules", normalizeSchedule(schedule));
 }
 
 export async function listMastery(corpusId?: string): Promise<ItemMastery[]> {

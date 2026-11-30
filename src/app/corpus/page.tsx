@@ -9,7 +9,10 @@ import {
   clampDailyCount,
   resolvePracticeConfig,
 } from "@/domain/practiceConfig";
-import { resolveDailyNewCountForCorpus } from "@/domain/schedule";
+import {
+  resolveDailyNewCountForCorpus,
+  resolveDivisionModeForCorpus,
+} from "@/domain/schedule";
 import {
   CLASSIC_IDS,
   CLASSIC_LABEL,
@@ -51,6 +54,7 @@ export default function CorpusPage() {
       ),
       practice,
     );
+    const divisionMode = resolveDivisionModeForCorpus(settings, corpus.id);
     const next: Settings = {
       ...settings,
       activeCorpusId: corpus.id,
@@ -58,6 +62,11 @@ export default function CorpusPage() {
       dailyNewCountByCorpus: {
         ...(settings.dailyNewCountByCorpus ?? {}),
         [corpus.id]: dailyNewCount,
+      },
+      divisionMode,
+      divisionModeByCorpus: {
+        ...(settings.divisionModeByCorpus ?? {}),
+        [corpus.id]: divisionMode,
       },
     };
     await api.saveSettings(next);

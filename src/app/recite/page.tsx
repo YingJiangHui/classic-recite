@@ -26,7 +26,12 @@ import { createWebSpeechProvider } from "@/speech/webSpeechProvider";
 import type { ReciteMode, ReciteSession } from "@/types/corpus";
 
 function reciteKindLabel(active: ActiveRecite): string {
-  if (active.kind === "fresh") return "今日新条";
+  if (active.kind === "fresh") {
+    if (active.divisionMode === "chapter" && active.chapterKeys?.[0]) {
+      return `今日课 · ${active.chapterKeys[0]}`;
+    }
+    return "今日新条";
+  }
   if (active.kind === "review") return "复习背诵";
   if (active.kind === "full") return "全文背诵";
   if (active.kind === "scope" && active.scope) {
@@ -171,12 +176,17 @@ export default function RecitePage() {
         ]);
         const corpus = await api.getCorpus(active.corpusId);
         if (!corpus) throw new Error("语料不存在");
+        const chapterKey =
+          active.divisionMode === "chapter"
+            ? active.chapterKeys?.[0]
+            : undefined;
         const nextSchedule = applyFreshSubmission({
           schedule,
           corpus,
           settings,
           results,
           sessionItems: active.items,
+          chapterKey,
         });
         const nextMastery = updateMasteryFromResults({
           corpusId: active.corpusId,

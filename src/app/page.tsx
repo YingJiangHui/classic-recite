@@ -17,10 +17,16 @@ import {
   getFreshItems,
   getReviewItems,
   resolveDailyNewCountForCorpus,
+  resolveDivisionModeForCorpus,
   sumPerfectCount,
 } from "@/domain/schedule";
+import { applyScope } from "@/domain/scope";
 import { formatDuration } from "@/lib/utils";
-import { setActiveRecite } from "@/lib/sessionDraft";
+import {
+  clearFreshChapterPick,
+  getFreshChapterPick,
+  setActiveRecite,
+} from "@/lib/sessionDraft";
 import type {
   Corpus,
   ItemMastery,
@@ -38,6 +44,7 @@ export default function TodayPage() {
   const [mastery, setMastery] = useState<ItemMastery[]>([]);
   const [sessionsDuration, setSessionsDuration] = useState(0);
   const [reviewRange, setReviewRange] = useState<ReviewRange>("2");
+  const [selectedChapter, setSelectedChapter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -62,13 +69,22 @@ export default function TodayPage() {
             resolveDailyNewCountForCorpus(s, c.id, practice.dailyCountDefault),
             practice,
           );
-          if (dailyNewCount !== s.dailyNewCount) {
+          const divisionMode = resolveDivisionModeForCorpus(s, c.id);
+          if (
+            dailyNewCount !== s.dailyNewCount ||
+            divisionMode !== s.divisionMode
+          ) {
             nextSettings = {
               ...s,
               dailyNewCount,
               dailyNewCountByCorpus: {
                 ...(s.dailyNewCountByCorpus ?? {}),
                 [c.id]: dailyNewCount,
+              },
+              divisionMode,
+              divisionModeByCorpus: {
+                ...(s.divisionModeByCorpus ?? {}),
+                [c.id]: divisionMode,
               },
             };
             await api.saveSettings(nextSettings);
@@ -79,6 +95,7 @@ export default function TodayPage() {
         setSchedule(sch);
         setMastery(m);
         setSessionsDuration(sessions.reduce((sum, x) => sum + x.durationMs, 0));
+        setSelectedChapter(getFreshChapterPick());
       } catch (error) {
         toast.error("读取本地数据失败");
         throw error;
@@ -88,10 +105,29 @@ export default function TodayPage() {
     })();
   }, []);
 
+  const divisionMode = useMemo(() => {
+    if (!settings) return "sequential" as const;
+    return resolveDivisionModeForCorpus(settings, corpus?.id);
+  }, [settings, corpus]);
+
   const freshItems = useMemo(() => {
     if (!corpus || !schedule || !settings) return [];
+    if (divisionMode === "chapter" && selectedChapter) {
+      return getFreshItems({
+        corpus,
+        schedule,
+        settings,
+        chapterKey: selectedChapter,
+      });
+    }
+    // 未选篇：从头按序取今日课
     return getFreshItems({ corpus, schedule, settings });
-  }, [corpus, schedule, settings]);
+  }, [corpus, schedule, settings, divisionMode, selectedChapter]);
+
+  const chapterPool = useMemo(() => {
+    if (!corpus || !selectedChapter) return [];
+    return applyScope(corpus, { type: "chapter", chapter: selectedChapter });
+  }, [corpus, selectedChapter]);
 
   const reviewItems = useMemo(() => {
     if (!corpus) return [];
@@ -103,13 +139,25 @@ export default function TodayPage() {
       toast.message("今天没有新条可背");
       return;
     }
+    const useChapter = divisionMode === "chapter" && Boolean(selectedChapter);
+    const pool = useChapter ? chapterPool : freshItems;
     setActiveRecite({
       corpusId: corpus.id,
       kind: "fresh",
       mode: "write",
       items: freshItems,
+      poolItemIds: pool.map((item) => item.id),
+      divisionMode,
+      chapterKeys:
+        useChapter && selectedChapter ? [selectedChapter] : undefined,
     });
     router.push("/review");
+  };
+
+  const clearChapterPick = () => {
+    clearFreshChapterPick();
+    setSelectedChapter(null);
+    toast.success("已恢复从头按序");
   };
 
   const openReview = () => {
@@ -173,6 +221,8 @@ export default function TodayPage() {
     );
   }
 
+  const practice = resolvePracticeConfig(corpus);
+
   return (
     <div className="space-y-4 pt-2">
       <div className="flex items-center justify-between">
@@ -201,31 +251,81 @@ export default function TodayPage() {
         </p>
       </Card>
 
-      <Card>
-        <CardTitle>今日新条</CardTitle>
-        <CardDescription className="mt-1">
-          每天 {settings.dailyNewCount}{" "}
-          {resolvePracticeConfig(corpus).unitLabel}
-          ；未背到的会留到下次篇首。
-        </CardDescription>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {freshItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">今日新条已完成</p>
-          ) : (
-            freshItems.map((item) => (
-              <Badge key={item.id}>#{item.no ?? item.id}</Badge>
-            ))
-          )}
-        </div>
-        <Button
-          className="mt-4"
-          size="wide"
-          disabled={freshItems.length === 0}
-          onClick={startFresh}
-        >
-          先读再背
-        </Button>
-      </Card>
+      {divisionMode === "chapter" ? (
+        <Card>
+          <CardTitle>今日课</CardTitle>
+          <CardDescription className="mt-1">
+            每天 {settings.dailyNewCount} {practice.unitLabel}
+            。未选篇则从头按序；选篇后在该篇内取条。
+          </CardDescription>
+          <p className="mt-2 text-sm font-bold">
+            {selectedChapter ? (
+              <>
+                已选：{selectedChapter}
+                <button
+                  type="button"
+                  className="ml-2 text-xs font-bold text-primary underline"
+                  onClick={clearChapterPick}
+                >
+                  清除
+                </button>
+              </>
+            ) : (
+              <span className="text-muted-foreground">未选篇 · 从头按序</span>
+            )}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {freshItems.length === 0 ? (
+              <p className="text-sm text-muted-foreground">今日新条已完成</p>
+            ) : (
+              freshItems.map((item) => (
+                <Badge key={item.id}>#{item.no ?? item.id}</Badge>
+              ))
+            )}
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button
+              size="wide"
+              variant="secondary"
+              onClick={() => router.push("/chapter?pick=1")}
+            >
+              选篇
+            </Button>
+            <Button
+              size="wide"
+              disabled={freshItems.length === 0}
+              onClick={startFresh}
+            >
+              先读后背
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <Card>
+          <CardTitle>今日新条</CardTitle>
+          <CardDescription className="mt-1">
+            每天 {settings.dailyNewCount} {practice.unitLabel}
+            ；未背到的会留到下次篇首。
+          </CardDescription>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {freshItems.length === 0 ? (
+              <p className="text-sm text-muted-foreground">今日新条已完成</p>
+            ) : (
+              freshItems.map((item) => (
+                <Badge key={item.id}>#{item.no ?? item.id}</Badge>
+              ))
+            )}
+          </div>
+          <Button
+            className="mt-4"
+            size="wide"
+            disabled={freshItems.length === 0}
+            onClick={startFresh}
+          >
+            先读再背
+          </Button>
+        </Card>
+      )}
 
       <Card>
         <CardTitle>复习</CardTitle>
@@ -265,20 +365,22 @@ export default function TodayPage() {
         </Button>
       </Card>
 
-      <Card>
-        <CardTitle>篇章练习</CardTitle>
-        <CardDescription className="mt-1">
-          按篇开练 · 不占今日进度。如太阴病篇集中练。
-        </CardDescription>
-        <Button
-          className="mt-4"
-          size="wide"
-          variant="secondary"
-          onClick={() => router.push("/chapter")}
-        >
-          选择篇章
-        </Button>
-      </Card>
+      {divisionMode === "sequential" ? (
+        <Card>
+          <CardTitle>篇章练习</CardTitle>
+          <CardDescription className="mt-1">
+            按篇开练 · 不占今日进度。如太阴病篇集中练。
+          </CardDescription>
+          <Button
+            className="mt-4"
+            size="wide"
+            variant="secondary"
+            onClick={() => router.push("/chapter")}
+          >
+            选择篇章
+          </Button>
+        </Card>
+      ) : null}
 
       <Card>
         <CardTitle>全文背诵</CardTitle>

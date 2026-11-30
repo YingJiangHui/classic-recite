@@ -14,7 +14,12 @@ import {
 import type { Corpus, CorpusItem } from "@/types/corpus";
 
 function kindLabel(active: ActiveRecite): string {
-  if (active.kind === "fresh") return "今日新条 · 先读原文";
+  if (active.kind === "fresh") {
+    if (active.divisionMode === "chapter" && active.chapterKeys?.[0]) {
+      return `今日课 · ${active.chapterKeys[0]} · 先读原文`;
+    }
+    return "今日新条 · 先读原文";
+  }
   if (active.kind === "review") return "复习 · 先读原文";
   if (active.kind === "full") return "全文 · 先读原文";
   if (active.kind === "scope" && active.scope) {
@@ -103,7 +108,15 @@ export default function PrepareReadPage() {
         <h1 className="text-xl font-bold">先读一遍，再去背</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           本课 {active.items.length} 条
-          {active.kind === "scope" ? ` · 池内 ${pool.length} 条` : ""}
+          {active.kind === "fresh" &&
+          active.divisionMode === "chapter" &&
+          active.chapterKeys?.[0]
+            ? ` · ${active.chapterKeys[0]}`
+            : ""}
+          {active.kind === "scope" ||
+          (active.kind === "fresh" && active.poolItemIds?.length)
+            ? ` · 池内 ${pool.length} 条`
+            : ""}
         </p>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border-2 border-border bg-card p-4 pb-44">

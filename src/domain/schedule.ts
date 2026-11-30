@@ -1,8 +1,10 @@
+import { applyScope, groupByChapter, type ChapterGroup } from "@/domain/scope";
 import { daysAgoKey, todayKey } from "@/lib/utils";
 import { DEFAULT_COLOR_MODE, isColorMode } from "@/theme/classics";
 import type {
   Corpus,
   CorpusItem,
+  DivisionMode,
   ItemMastery,
   ItemSessionResult,
   ScheduleState,
@@ -12,12 +14,28 @@ import type {
 /** @deprecated 全局兜底；优先用语料 practice.dailyCountOptions */
 export const DAILY_NEW_COUNT_OPTIONS = [1, 3, 5, 10] as const;
 
+export const DIVISION_MODES = ["sequential", "chapter"] as const;
+
+export const DIVISION_MODE_LABEL: Record<DivisionMode, string> = {
+  sequential: "顺序",
+  chapter: "篇章",
+};
+
+export function isDivisionMode(value: unknown): value is DivisionMode {
+  return (
+    typeof value === "string" &&
+    (DIVISION_MODES as readonly string[]).includes(value)
+  );
+}
+
 export function createDefaultSettings(): Settings {
   return {
     dailyNewCount: 3,
     activeCorpusId: null,
     colorMode: DEFAULT_COLOR_MODE,
     dailyNewCountByCorpus: {},
+    divisionMode: "sequential",
+    divisionModeByCorpus: {},
   };
 }
 
@@ -34,11 +52,21 @@ export function normalizeSettings(settings: Settings): Settings {
     typeof settings.dailyNewCountByCorpus === "object"
       ? { ...settings.dailyNewCountByCorpus }
       : {};
+  const divisionMode = isDivisionMode(settings.divisionMode)
+    ? settings.divisionMode
+    : "sequential";
+  const divisionModeByCorpus =
+    settings.divisionModeByCorpus &&
+    typeof settings.divisionModeByCorpus === "object"
+      ? { ...settings.divisionModeByCorpus }
+      : {};
   return {
     ...settings,
     dailyNewCount,
     colorMode,
     dailyNewCountByCorpus,
+    divisionMode,
+    divisionModeByCorpus,
   };
 }
 
@@ -60,6 +88,20 @@ export function resolveDailyNewCountForCorpus(
   return fallbackDefault;
 }
 
+/** 读取某语料划分方式 */
+export function resolveDivisionModeForCorpus(
+  settings: Settings,
+  corpusId: string | null | undefined,
+): DivisionMode {
+  if (corpusId) {
+    const saved = settings.divisionModeByCorpus?.[corpusId];
+    if (isDivisionMode(saved)) return saved;
+  }
+  return isDivisionMode(settings.divisionMode)
+    ? settings.divisionMode
+    : "sequential";
+}
+
 export function createSchedule(corpusId: string): ScheduleState {
   return {
     corpusId,
@@ -67,6 +109,24 @@ export function createSchedule(corpusId: string): ScheduleState {
     pendingItemIds: [],
     streak: 0,
     lastFreshDay: null,
+    nextChapterIndex: 0,
+    pendingChapterKeys: [],
+  };
+}
+
+/** 旧 IndexedDB schedule 缺章字段时补齐 */
+export function normalizeSchedule(schedule: ScheduleState): ScheduleState {
+  return {
+    ...schedule,
+    nextChapterIndex: Number.isInteger(schedule.nextChapterIndex)
+      ? schedule.nextChapterIndex
+      : 0,
+    pendingChapterKeys: Array.isArray(schedule.pendingChapterKeys)
+      ? schedule.pendingChapterKeys
+      : [],
+    pendingItemIds: Array.isArray(schedule.pendingItemIds)
+      ? schedule.pendingItemIds
+      : [],
   };
 }
 
@@ -74,25 +134,57 @@ export function getFreshItems(params: {
   corpus: Corpus;
   schedule: ScheduleState;
   settings: Settings;
+  /** 篇章模式：只从该篇取条（单位仍是语料的条/篇） */
+  chapterKey?: string;
 }): typeof params.corpus.items {
-  const { corpus, schedule, settings } = params;
+  const schedule = normalizeSchedule(params.schedule);
+  const { corpus, settings } = params;
+  const pool = params.chapterKey
+    ? applyScope(corpus, { type: "chapter", chapter: params.chapterKey })
+    : corpus.items;
+  const poolIds = new Set(pool.map((item) => item.id));
   const byId = new Map(corpus.items.map((item) => [item.id, item]));
+
   const pending = schedule.pendingItemIds
     .map((id) => byId.get(id))
-    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    .filter(
+      (item): item is NonNullable<typeof item> =>
+        Boolean(item) && poolIds.has(item!.id),
+    );
 
   const remainingSlots = Math.max(0, settings.dailyNewCount - pending.length);
   const next: typeof corpus.items = [...pending];
-  let index = schedule.nextItemIndex;
-  while (
-    next.length < pending.length + remainingSlots &&
-    index < corpus.items.length
-  ) {
-    const item = corpus.items[index];
-    index += 1;
-    if (pending.some((p) => p.id === item.id)) continue;
-    if (next.some((p) => p.id === item.id)) continue;
-    next.push(item);
+
+  if (params.chapterKey) {
+    // 篇内续背：跳过全局游标已越过的条；若本篇已全部越过则允许从头再练
+    let pastCount = 0;
+    for (const item of pool) {
+      const g = corpus.items.findIndex((it) => it.id === item.id);
+      if (g >= 0 && g < schedule.nextItemIndex) pastCount += 1;
+      else break;
+    }
+    const restart = pastCount >= pool.length;
+    for (const item of pool) {
+      if (next.length >= pending.length + remainingSlots) break;
+      if (next.some((p) => p.id === item.id)) continue;
+      if (!restart) {
+        const g = corpus.items.findIndex((it) => it.id === item.id);
+        if (g >= 0 && g < schedule.nextItemIndex) continue;
+      }
+      next.push(item);
+    }
+  } else {
+    let index = schedule.nextItemIndex;
+    while (
+      next.length < pending.length + remainingSlots &&
+      index < corpus.items.length
+    ) {
+      const item = corpus.items[index];
+      index += 1;
+      if (pending.some((p) => p.id === item.id)) continue;
+      if (next.some((p) => p.id === item.id)) continue;
+      next.push(item);
+    }
   }
   return next.slice(0, settings.dailyNewCount);
 }
@@ -104,31 +196,46 @@ export function applyFreshSubmission(params: {
   results: ItemSessionResult[];
   /** 本课实际背诵条目（可含先读「再加一条」）；缺省则按每日额度取今日新条 */
   sessionItems?: CorpusItem[];
+  /** 篇章选篇开练：保留其它篇的顺延条 */
+  chapterKey?: string;
   day?: string;
 }): ScheduleState {
   const day = params.day ?? todayKey();
-  const fresh = params.sessionItems ?? getFreshItems(params);
+  const schedule = normalizeSchedule(params.schedule);
+  const fresh =
+    params.sessionItems ??
+    getFreshItems({
+      ...params,
+      schedule,
+      chapterKey: params.chapterKey,
+    });
   const reachedIds = new Set(
     params.results.filter((r) => r.reached).map((r) => r.itemId),
   );
-  const pendingItemIds = fresh
+  const sessionIds = new Set(fresh.map((item) => item.id));
+  const sessionPending = fresh
     .filter((item) => !reachedIds.has(item.id))
     .map((item) => item.id);
+  // 选篇开练时，其它篇的 pending 继续保留
+  const keptPending = params.chapterKey
+    ? schedule.pendingItemIds.filter((id) => !sessionIds.has(id))
+    : [];
+  const pendingItemIds = [...keptPending, ...sessionPending];
 
-  let nextItemIndex = params.schedule.nextItemIndex;
+  let nextItemIndex = schedule.nextItemIndex;
   for (const item of fresh) {
     const idx = params.corpus.items.findIndex((it) => it.id === item.id);
     if (idx >= nextItemIndex) nextItemIndex = idx + 1;
   }
 
-  let streak = params.schedule.streak;
-  if (pendingItemIds.length === 0 && fresh.length > 0) {
-    if (params.schedule.lastFreshDay) {
+  const sessionComplete = sessionPending.length === 0 && fresh.length > 0;
+  let streak = schedule.streak;
+  if (sessionComplete) {
+    if (schedule.lastFreshDay) {
       const yesterday = daysAgoKey(1);
       streak =
-        params.schedule.lastFreshDay === yesterday ||
-        params.schedule.lastFreshDay === day
-          ? params.schedule.lastFreshDay === day
+        schedule.lastFreshDay === yesterday || schedule.lastFreshDay === day
+          ? schedule.lastFreshDay === day
             ? streak
             : streak + 1
           : 1;
@@ -138,17 +245,127 @@ export function applyFreshSubmission(params: {
   }
 
   return {
-    ...params.schedule,
+    ...schedule,
     pendingItemIds,
     nextItemIndex,
-    streak:
-      pendingItemIds.length === 0 && fresh.length > 0
-        ? streak
-        : params.schedule.streak,
-    lastFreshDay:
-      pendingItemIds.length === 0 && fresh.length > 0
-        ? day
-        : params.schedule.lastFreshDay,
+    streak: sessionComplete ? streak : schedule.streak,
+    lastFreshDay: sessionComplete ? day : schedule.lastFreshDay,
+  };
+}
+
+export type FreshChapterLesson = {
+  groups: ChapterGroup[];
+  items: CorpusItem[];
+  chapterKeys: string[];
+};
+
+/** 篇章模式：按篇取今日课（pending 篇优先，再按 nextChapterIndex 补满） */
+export function getFreshChapterLesson(params: {
+  corpus: Corpus;
+  schedule: ScheduleState;
+  settings: Settings;
+}): FreshChapterLesson {
+  const schedule = normalizeSchedule(params.schedule);
+  const groups = groupByChapter(params.corpus.items);
+  const byKey = new Map(groups.map((g) => [g.chapter, g]));
+  const selected: ChapterGroup[] = [];
+  const seen = new Set<string>();
+
+  for (const key of schedule.pendingChapterKeys) {
+    const group = byKey.get(key);
+    if (!group || seen.has(key)) continue;
+    selected.push(group);
+    seen.add(key);
+    if (selected.length >= params.settings.dailyNewCount) break;
+  }
+
+  let index = schedule.nextChapterIndex;
+  while (
+    selected.length < params.settings.dailyNewCount &&
+    index < groups.length
+  ) {
+    const group = groups[index];
+    index += 1;
+    if (seen.has(group.chapter)) continue;
+    selected.push(group);
+    seen.add(group.chapter);
+  }
+
+  const items = selected.flatMap((g) => g.items);
+  return {
+    groups: selected,
+    items,
+    chapterKeys: selected.map((g) => g.chapter),
+  };
+}
+
+export function applyFreshChapterSubmission(params: {
+  schedule: ScheduleState;
+  corpus: Corpus;
+  settings: Settings;
+  results: ItemSessionResult[];
+  /** 本课实际条目；缺省用 getFreshChapterLesson */
+  sessionItems?: CorpusItem[];
+  chapterKeys?: string[];
+  day?: string;
+}): ScheduleState {
+  const day = params.day ?? todayKey();
+  const schedule = normalizeSchedule(params.schedule);
+  const lesson = getFreshChapterLesson({ ...params, schedule });
+  const sessionItems = params.sessionItems ?? lesson.items;
+  const lessonKeys = params.chapterKeys ?? lesson.chapterKeys;
+
+  const reachedIds = new Set(
+    params.results.filter((r) => r.reached).map((r) => r.itemId),
+  );
+
+  const groups = groupByChapter(params.corpus.items);
+  const byKey = new Map(groups.map((g) => [g.chapter, g]));
+
+  const pendingChapterKeys: string[] = [];
+  for (const key of lessonKeys) {
+    const group = byKey.get(key);
+    if (!group) continue;
+    const inSession = sessionItems.filter((item) =>
+      group.items.some((g) => g.id === item.id),
+    );
+    const incomplete =
+      inSession.length === 0 ||
+      inSession.some((item) => !reachedIds.has(item.id));
+    if (incomplete) pendingChapterKeys.push(key);
+  }
+
+  let nextChapterIndex = schedule.nextChapterIndex;
+  for (const key of lessonKeys) {
+    const idx = groups.findIndex((g) => g.chapter === key);
+    if (idx >= nextChapterIndex) nextChapterIndex = idx + 1;
+  }
+
+  const allReached =
+    sessionItems.length > 0 &&
+    sessionItems.every((item) => reachedIds.has(item.id));
+
+  let streak = schedule.streak;
+  if (allReached) {
+    if (schedule.lastFreshDay) {
+      const yesterday = daysAgoKey(1);
+      streak =
+        schedule.lastFreshDay === yesterday || schedule.lastFreshDay === day
+          ? schedule.lastFreshDay === day
+            ? streak
+            : streak + 1
+          : 1;
+    } else {
+      streak = 1;
+    }
+  }
+
+  return {
+    ...schedule,
+    pendingChapterKeys,
+    nextChapterIndex,
+    streak: allReached ? streak : schedule.streak,
+    lastFreshDay: allReached ? day : schedule.lastFreshDay,
   };
 }
 

@@ -13,7 +13,10 @@ import {
 } from "@/domain/practiceConfig";
 import {
   countMasteredItems,
+  DIVISION_MODE_LABEL,
+  DIVISION_MODES,
   getFreshItems,
+  resolveDivisionModeForCorpus,
   sumPerfectCount,
 } from "@/domain/schedule";
 import { formatDuration } from "@/lib/utils";
@@ -27,6 +30,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { CLASSIC_TOKENS } from "@/theme/tokens";
 import type {
   Corpus,
+  DivisionMode,
   ItemMastery,
   ScheduleState,
   Settings,
@@ -98,16 +102,36 @@ export default function MemoryPage() {
     toast.success(`已保存每天 ${dailyNewCount} ${practice.unitLabel}`);
   };
 
+  const saveDivisionMode = async (mode: DivisionMode) => {
+    if (!settings || !corpus) return;
+    const next: Settings = {
+      ...settings,
+      divisionMode: mode,
+      divisionModeByCorpus: {
+        ...(settings.divisionModeByCorpus ?? {}),
+        [corpus.id]: mode,
+      },
+    };
+    await api.saveSettings(next);
+    setSettings(next);
+    toast.success(`划分方式：${DIVISION_MODE_LABEL[mode]}`);
+  };
+
   if (!settings) {
     return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
   }
 
+  const divisionMode = resolveDivisionModeForCorpus(
+    settings,
+    corpus?.id ?? settings.activeCorpusId,
+  );
   const fresh =
     corpus && schedule ? getFreshItems({ corpus, schedule, settings }) : [];
   const mastered = mastery
     .filter((m) => m.perfectCount > 0)
     .sort((a, b) => b.perfectCount - a.perfectCount);
   const unfinished = mastery.filter((m) => m.perfectCount === 0);
+  const unitLabel = corpus ? resolvePracticeConfig(corpus).unitLabel : "条";
 
   return (
     <div className="space-y-4 pt-2">
@@ -125,52 +149,78 @@ export default function MemoryPage() {
       </div>
 
       {corpus ? (
-        <Card>
-          <CardTitle>
-            每天记忆量（{resolvePracticeConfig(corpus).unitLabel}）
-          </CardTitle>
-          <CardDescription className="mt-1">
-            按当前语料「{corpus.title}」配置。未背到的会顺延。
-          </CardDescription>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {resolvePracticeConfig(corpus).dailyCountOptions.map((n) => (
-              <Button
-                key={n}
-                variant={settings.dailyNewCount === n ? "default" : "secondary"}
-                onClick={() => void saveDaily(n)}
-              >
-                {n}
-              </Button>
-            ))}
-          </div>
-          {resolvePracticeConfig(corpus).allowCustomDailyCount !== false ? (
-            <div className="mt-3 flex gap-2">
-              <input
-                type="number"
-                min={1}
-                inputMode="numeric"
-                placeholder="自定义"
-                value={customDaily}
-                onChange={(e) => setCustomDaily(e.target.value)}
-                className="min-h-11 flex-1 rounded-2xl border-2 border-border bg-card px-3 text-base font-bold text-foreground outline-none focus:border-primary"
-              />
-              <Button
-                variant="secondary"
-                disabled={!customDaily.trim()}
-                onClick={() => {
-                  const n = Number(customDaily);
-                  if (!Number.isInteger(n) || n <= 0) {
-                    toast.message("请输入正整数");
-                    return;
-                  }
-                  void saveDaily(n);
-                }}
-              >
-                确定
+        <>
+          <Card>
+            <CardTitle>划分方式</CardTitle>
+            <CardDescription className="mt-1">
+              按当前语料「{corpus.title}
+              」选题。顺序全书按序；篇章可先选篇，未选则从头按序，条辩仍按条。
+            </CardDescription>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {DIVISION_MODES.map((mode) => (
+                <Button
+                  key={mode}
+                  variant={divisionMode === mode ? "default" : "secondary"}
+                  onClick={() => void saveDivisionMode(mode)}
+                >
+                  {DIVISION_MODE_LABEL[mode]}
+                </Button>
+              ))}
+              <Button variant="secondary" disabled>
+                标签
               </Button>
             </div>
-          ) : null}
-        </Card>
+          </Card>
+
+          <Card>
+            <CardTitle>每天记忆量（{unitLabel}）</CardTitle>
+            <CardDescription className="mt-1">
+              按当前语料「{corpus.title}」配置
+              {divisionMode === "chapter" ? "；篇章模式下在所选篇内取量" : ""}
+              。未背到的会顺延。
+            </CardDescription>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {resolvePracticeConfig(corpus).dailyCountOptions.map((n) => (
+                <Button
+                  key={n}
+                  variant={
+                    settings.dailyNewCount === n ? "default" : "secondary"
+                  }
+                  onClick={() => void saveDaily(n)}
+                >
+                  {n}
+                </Button>
+              ))}
+            </div>
+            {resolvePracticeConfig(corpus).allowCustomDailyCount !== false ? (
+              <div className="mt-3 flex gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  inputMode="numeric"
+                  placeholder="自定义"
+                  value={customDaily}
+                  onChange={(e) => setCustomDaily(e.target.value)}
+                  className="min-h-11 flex-1 rounded-2xl border-2 border-border bg-card px-3 text-base font-bold text-foreground outline-none focus:border-primary"
+                />
+                <Button
+                  variant="secondary"
+                  disabled={!customDaily.trim()}
+                  onClick={() => {
+                    const n = Number(customDaily);
+                    if (!Number.isInteger(n) || n <= 0) {
+                      toast.message("请输入正整数");
+                      return;
+                    }
+                    void saveDaily(n);
+                  }}
+                >
+                  确定
+                </Button>
+              </div>
+            ) : null}
+          </Card>
+        </>
       ) : null}
 
       <Card>
@@ -252,13 +302,33 @@ export default function MemoryPage() {
           </div>
 
           <Card>
-            <CardTitle>今日队列</CardTitle>
+            <CardTitle>
+              {divisionMode === "chapter" ? "顺延与指针" : "今日队列"}
+            </CardTitle>
             <CardDescription className="mt-1">
-              顺延中 {schedule.pendingItemIds.length} 条 · 指针{" "}
+              顺延中 {schedule.pendingItemIds.length} {unitLabel} · 指针{" "}
               {schedule.nextItemIndex}
+              {divisionMode === "chapter"
+                ? "（篇章模式请到背诵页选篇取课）"
+                : ""}
             </CardDescription>
             <div className="mt-3 space-y-1 text-sm">
-              {fresh.length === 0 ? (
+              {divisionMode === "chapter" ? (
+                schedule.pendingItemIds.length === 0 ? (
+                  <p className="text-muted-foreground">暂无顺延条目</p>
+                ) : (
+                  schedule.pendingItemIds.slice(0, 20).map((id) => {
+                    const item = corpus.items.find((it) => it.id === id);
+                    return (
+                      <p key={id}>
+                        #{item?.no ?? id}
+                        {item?.chapter ? ` · ${item.chapter}` : ""}
+                        （顺延）
+                      </p>
+                    );
+                  })
+                )
+              ) : fresh.length === 0 ? (
                 <p className="text-muted-foreground">今日新条额度已完成</p>
               ) : (
                 fresh.map((item) => (
