@@ -18,12 +18,26 @@ pnpm dev
 
 打开本地地址后：
 
-1. 进入「语料」→「载入 2 条示例并启用」
-2. 回到「今日」开始背诵
+1. 进入「语料」启用内置伤寒 / 素问
+2. 回到「背诵」开始练习
+
+## 部署（Cloudflare）
+
+应用为静态导出（`out/`），用 Workers **静态资源**托管，不跑 Next SSR：
+
+```bash
+pnpm deploy
+```
+
+或在 Cloudflare 构建配置中：
+
+- Build command: `pnpm build`
+- Deploy / assets directory: `out`
+- 使用仓库内 `wrangler.toml`（`name = "classic-recite"`）
 
 ## 数据
 
-页面只调用 `src/data/api.ts`。首版实现为 IndexedDB。日后可换成 HTTP + Route Handler。
+页面只调用 `src/data/api.ts`。首版实现为 IndexedDB。
 
 ## 迭代文档
 

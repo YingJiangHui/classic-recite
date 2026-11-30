@@ -127,7 +127,9 @@
   --color-streak: var(--streak);
   --color-soft-primary: var(--soft-primary);
   --color-secondary-shadow: var(--secondary-shadow);
-  --font-sans: var(--font-geist-sans);
+  --font-sans:
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, -apple-system, sans-serif;
 }
 
 * {

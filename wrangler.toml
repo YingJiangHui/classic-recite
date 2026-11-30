@@ -1,0 +1,7 @@
+# 静态资源 Worker：不跑 Next SSR，避免 Error 1101
+name = "classic-recite"
+compatibility_date = "2025-11-30"
+
+[assets]
+directory = "./out"
+not_found_handling = "single-page-application"
