@@ -1,19 +1,41 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { MobileShell } from "@/components/MobileShell";
+import { PwaRegister } from "@/components/PwaRegister";
 import { ThemeProvider } from "@/theme/ThemeProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "条文背诵",
   description: "本地优先的条文背诵应用",
+  applicationName: "条文背诵",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
+  },
+  appleWebApp: {
+    capable: true,
+    title: "条文背诵",
+    statusBarStyle: "default",
+  },
+  formatDetection: {
+    telephone: false,
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#c9372c",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#c9372c" },
+    { media: "(prefers-color-scheme: dark)", color: "#c9372c" },
+  ],
 };
 
 /**
@@ -60,11 +82,14 @@ export default function RootLayout({
     <html lang="zh-CN" suppressHydrationWarning data-classic="shanghan">
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
       </head>
       <body className="min-h-full antialiased">
         <ThemeProvider>
           <MobileShell>{children}</MobileShell>
           <Toaster position="top-center" richColors />
+          <PwaRegister />
         </ThemeProvider>
       </body>
     </html>
