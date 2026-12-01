@@ -140,16 +140,19 @@ export default function TodayPage() {
       return;
     }
     const useChapter = divisionMode === "chapter" && Boolean(selectedChapter);
-    const pool = useChapter ? chapterPool : freshItems;
+    // 选篇：池=整篇；未选篇：不限池（按全书下一条再加），避免池=本课导致「再加一条」灰掉
     setActiveRecite({
       corpusId: corpus.id,
       kind: "fresh",
       mode: "write",
       items: freshItems,
-      poolItemIds: pool.map((item) => item.id),
+      ...(useChapter
+        ? {
+            poolItemIds: chapterPool.map((item) => item.id),
+            chapterKeys: selectedChapter ? [selectedChapter] : undefined,
+          }
+        : {}),
       divisionMode,
-      chapterKeys:
-        useChapter && selectedChapter ? [selectedChapter] : undefined,
     });
     router.push("/review");
   };

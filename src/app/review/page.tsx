@@ -81,6 +81,8 @@ export default function PrepareReadPage() {
     return nextItemFromPool({ pool, current: active.items }) !== null;
   }, [active, pool]);
 
+  const canRemoveOne = Boolean(active && active.items.length > 1);
+
   const addOne = () => {
     if (!active) return;
     const next = nextItemFromPool({ pool, current: active.items });
@@ -95,6 +97,21 @@ export default function PrepareReadPage() {
     setActiveRecite(nextActive);
     setActive(nextActive);
     toast.success(`已加入 #${next.no ?? next.id}`);
+  };
+
+  const removeOne = () => {
+    if (!active || active.items.length <= 1) {
+      toast.message("至少保留一条");
+      return;
+    }
+    const removed = active.items[active.items.length - 1];
+    const nextActive: ActiveRecite = {
+      ...active,
+      items: active.items.slice(0, -1),
+    };
+    setActiveRecite(nextActive);
+    setActive(nextActive);
+    toast.success(`已去掉 #${removed.no ?? removed.id}`);
   };
 
   if (!active || !corpus) {
@@ -116,10 +133,12 @@ export default function PrepareReadPage() {
           {active.kind === "scope" ||
           (active.kind === "fresh" && active.poolItemIds?.length)
             ? ` · 池内 ${pool.length} 条`
-            : ""}
+            : active.kind === "fresh"
+              ? ` · 可按序再加`
+              : ""}
         </p>
       </div>
-      <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border-2 border-border bg-card p-4 pb-44">
+      <div className="flex-1 space-y-4 overflow-y-auto rounded-2xl border-2 border-border bg-card p-4 pb-52">
         {active.items.map((item) => (
           <article key={item.id}>
             <p className="mb-1 text-xs font-bold text-muted-foreground">
@@ -134,14 +153,24 @@ export default function PrepareReadPage() {
         ))}
       </div>
       <div className="fixed bottom-0 left-1/2 z-40 flex w-full max-w-md -translate-x-1/2 flex-col gap-2 border-t border-border bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <Button
-          size="wide"
-          variant="secondary"
-          disabled={!canAddMore}
-          onClick={addOne}
-        >
-          再加一条
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            size="wide"
+            variant="secondary"
+            disabled={!canRemoveOne}
+            onClick={removeOne}
+          >
+            减一条
+          </Button>
+          <Button
+            size="wide"
+            variant="secondary"
+            disabled={!canAddMore}
+            onClick={addOne}
+          >
+            再加一条
+          </Button>
+        </div>
         <Button size="wide" onClick={() => router.push("/recite")}>
           读完了，去背诵
         </Button>

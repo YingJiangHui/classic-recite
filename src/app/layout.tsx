@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
+import { LaunchSplash } from "@/components/LaunchSplash";
 import { MobileShell } from "@/components/MobileShell";
 import { PwaRegister } from "@/components/PwaRegister";
 import { ThemeProvider } from "@/theme/ThemeProvider";
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "書香",
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
   },
   formatDetection: {
     telephone: false,
@@ -87,6 +88,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full antialiased">
         <ThemeProvider>
+          <LaunchSplash />
           <MobileShell>{children}</MobileShell>
           <Toaster position="top-center" richColors />
           <PwaRegister />

@@ -1,6 +1,12 @@
 /* 書香 PWA：缓存壳层资源，数据仍在 IndexedDB */
-const CACHE = "classic-recite-shell-v2";
-const PRECACHE = ["/", "/manifest.webmanifest", "/favicon.png"];
+const CACHE = "classic-recite-shell-v8";
+const PRECACHE = [
+  "/",
+  "/manifest.webmanifest",
+  "/favicon.png",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
