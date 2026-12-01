@@ -6,9 +6,9 @@ import { ThemeProvider } from "@/theme/ThemeProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "条文背诵",
-  description: "本地优先的条文背诵应用",
-  applicationName: "条文背诵",
+  title: "書香",
+  description: "本地优先的经典条文背诵应用",
+  applicationName: "書香",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "条文背诵",
+    title: "書香",
     statusBarStyle: "default",
   },
   formatDetection: {

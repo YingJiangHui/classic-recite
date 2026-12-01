@@ -1,5 +1,5 @@
-/* 条文背诵 PWA：缓存壳层资源，数据仍在 IndexedDB */
-const CACHE = "classic-recite-shell-v1";
+/* 書香 PWA：缓存壳层资源，数据仍在 IndexedDB */
+const CACHE = "classic-recite-shell-v2";
 const PRECACHE = ["/", "/manifest.webmanifest", "/favicon.png"];
 
 self.addEventListener("install", (event) => {
