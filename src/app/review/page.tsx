@@ -20,7 +20,15 @@ function kindLabel(active: ActiveRecite): string {
     }
     return "今日新条 · 先读原文";
   }
-  if (active.kind === "review") return "复习 · 先读原文";
+  if (active.kind === "review") {
+    if (active.reviewSource === "weeklyReview") {
+      return "周复习日 · 先读原文";
+    }
+    if (active.reviewSource === "chapterDaily" && active.chapterKeys?.[0]) {
+      return `今日复习 · ${active.chapterKeys[0]} · 先读原文`;
+    }
+    return "复习 · 先读原文";
+  }
   if (active.kind === "full") return "全文 · 先读原文";
   if (active.kind === "scope" && active.scope) {
     return `篇章 · ${scopeLabel(active.scope)} · 先读原文`;

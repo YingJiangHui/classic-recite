@@ -6,6 +6,9 @@ import type {
   SessionKind,
 } from "@/types/corpus";
 
+/** 复习来源：旧近几日卡 / 当前篇每日任务 / 周复习日 */
+export type ReviewSource = "legacy" | "chapterDaily" | "weeklyReview";
+
 export type ActiveRecite = {
   corpusId: string;
   kind: SessionKind;
@@ -21,6 +24,8 @@ export type ActiveRecite = {
   divisionMode?: DivisionMode;
   /** 今日涉及的篇名（篇章 fresh） */
   chapterKeys?: string[];
+  /** 自动复习任务来源（提交时清周 pending 等） */
+  reviewSource?: ReviewSource;
 };
 
 const KEY = "corpus-recite:active";

@@ -46,6 +46,11 @@ export type Settings = {
   divisionMode: DivisionMode;
   /** 各语料各自的划分方式 */
   divisionModeByCorpus?: Record<string, DivisionMode>;
+  /**
+   * 周复习日：0=周日 … 6=周六，默认 0。
+   * 伤寒/金匮在该日推送「历史已学篇 + 当前篇已学」且不背新。
+   */
+  weeklyReviewWeekday: number;
 };
 
 export type ItemMastery = {
@@ -120,6 +125,12 @@ export type ScheduleState = {
   nextChapterIndex: number;
   /** 篇章模式：未完成篇名 */
   pendingChapterKeys: string[];
+  /** 伤寒/金匮：每日复习推送所属当前篇；null=无每日推送 */
+  activePushChapterKey: string | null;
+  /** 周复习未完成时记下触发日 YYYY-MM-DD，过日仍续显直到完成 */
+  weeklyReviewPendingDate: string | null;
+  /** 最近一次完成周复习的日期；用于同日完成后不再弹出 */
+  weeklyReviewCompletedDate: string | null;
 };
 
 export type AppExport = {

@@ -1,3 +1,7 @@
+import {
+  isWeeklyReviewWeekday,
+  syncActivePushChapterOnFresh,
+} from "@/domain/chapterDailyReview";
 import { applyScope, groupByChapter, type ChapterGroup } from "@/domain/scope";
 import { daysAgoKey, todayKey } from "@/lib/utils";
 import { DEFAULT_COLOR_MODE, isColorMode } from "@/theme/classics";
@@ -36,6 +40,7 @@ export function createDefaultSettings(): Settings {
     dailyNewCountByCorpus: {},
     divisionMode: "sequential",
     divisionModeByCorpus: {},
+    weeklyReviewWeekday: 0,
   };
 }
 
@@ -60,6 +65,11 @@ export function normalizeSettings(settings: Settings): Settings {
     typeof settings.divisionModeByCorpus === "object"
       ? { ...settings.divisionModeByCorpus }
       : {};
+  const weeklyReviewWeekday = isWeeklyReviewWeekday(
+    settings.weeklyReviewWeekday,
+  )
+    ? settings.weeklyReviewWeekday
+    : 0;
   return {
     ...settings,
     dailyNewCount,
@@ -67,6 +77,7 @@ export function normalizeSettings(settings: Settings): Settings {
     dailyNewCountByCorpus,
     divisionMode,
     divisionModeByCorpus,
+    weeklyReviewWeekday,
   };
 }
 
@@ -111,10 +122,13 @@ export function createSchedule(corpusId: string): ScheduleState {
     lastFreshDay: null,
     nextChapterIndex: 0,
     pendingChapterKeys: [],
+    activePushChapterKey: null,
+    weeklyReviewPendingDate: null,
+    weeklyReviewCompletedDate: null,
   };
 }
 
-/** 旧 IndexedDB schedule 缺章字段时补齐 */
+/** 旧 IndexedDB schedule 缺字段时补齐 */
 export function normalizeSchedule(schedule: ScheduleState): ScheduleState {
   return {
     ...schedule,
@@ -127,6 +141,18 @@ export function normalizeSchedule(schedule: ScheduleState): ScheduleState {
     pendingItemIds: Array.isArray(schedule.pendingItemIds)
       ? schedule.pendingItemIds
       : [],
+    activePushChapterKey:
+      typeof schedule.activePushChapterKey === "string"
+        ? schedule.activePushChapterKey
+        : null,
+    weeklyReviewPendingDate:
+      typeof schedule.weeklyReviewPendingDate === "string"
+        ? schedule.weeklyReviewPendingDate
+        : null,
+    weeklyReviewCompletedDate:
+      typeof schedule.weeklyReviewCompletedDate === "string"
+        ? schedule.weeklyReviewCompletedDate
+        : null,
   };
 }
 
@@ -244,13 +270,20 @@ export function applyFreshSubmission(params: {
     }
   }
 
-  return {
+  const nextSchedule: ScheduleState = {
     ...schedule,
     pendingItemIds,
     nextItemIndex,
     streak: sessionComplete ? streak : schedule.streak,
     lastFreshDay: sessionComplete ? day : schedule.lastFreshDay,
   };
+
+  return syncActivePushChapterOnFresh({
+    schedule: nextSchedule,
+    corpus: params.corpus,
+    sessionItems: fresh,
+    chapterKey: params.chapterKey,
+  });
 }
 
 export type FreshChapterLesson = {
@@ -360,13 +393,20 @@ export function applyFreshChapterSubmission(params: {
     }
   }
 
-  return {
+  const nextSchedule: ScheduleState = {
     ...schedule,
     pendingChapterKeys,
     nextChapterIndex,
     streak: allReached ? streak : schedule.streak,
     lastFreshDay: allReached ? day : schedule.lastFreshDay,
   };
+
+  return syncActivePushChapterOnFresh({
+    schedule: nextSchedule,
+    corpus: params.corpus,
+    sessionItems,
+    chapterKey: lessonKeys[0],
+  });
 }
 
 export function updateMasteryFromResults(params: {

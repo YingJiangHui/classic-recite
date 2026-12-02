@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import * as api from "@/data/api";
 import { splitSentences } from "@/domain/normalize";
 import { scorePassage } from "@/domain/score";
+import { clearWeeklyReviewPending } from "@/domain/chapterDailyReview";
 import {
   applyFreshSubmission,
   updateMasteryFromResults,
@@ -32,7 +33,15 @@ function reciteKindLabel(active: ActiveRecite): string {
     }
     return "今日新条";
   }
-  if (active.kind === "review") return "复习背诵";
+  if (active.kind === "review") {
+    if (active.reviewSource === "weeklyReview") {
+      return `周复习 · 已学 ${active.items.length} 条`;
+    }
+    if (active.reviewSource === "chapterDaily" && active.chapterKeys?.[0]) {
+      return `今日复习 · ${active.chapterKeys[0]} · 已学 ${active.items.length} 条`;
+    }
+    return "复习背诵";
+  }
   if (active.kind === "full") return "全文背诵";
   if (active.kind === "scope" && active.scope) {
     return `篇章 · ${scopeLabel(active.scope)}`;
@@ -49,9 +58,15 @@ export default function RecitePage() {
   const [selfMarked, setSelfMarked] = useState<Set<string>>(new Set());
   const [elapsed, setElapsed] = useState(0);
   const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
   const [recallDone, setRecallDone] = useState(false);
   const timerRef = useRef(createTimer());
   const speechRef = useRef(createWebSpeechProvider());
+  const activeRef = useRef<ActiveRecite | null>(null);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
 
   const chips = useMemo(() => {
     if (!active) return [];
@@ -112,6 +127,7 @@ export default function RecitePage() {
 
   const resetDraft = () => {
     setDraft("");
+    setInterim("");
     setRevealed(new Set());
     setSelfMarked(new Set());
     setRecallDone(false);
@@ -126,16 +142,28 @@ export default function RecitePage() {
     if (listening) {
       provider.stop();
       setListening(false);
+      setInterim("");
       return;
     }
-    provider.start((text) => {
-      setDraft((current) =>
-        mergeSpeechSegment({
-          currentDraft: current,
-          incoming: text,
-          items: active?.items ?? [],
-        }),
-      );
+    setInterim("");
+    provider.start({
+      onInterim: (text) => setInterim(text),
+      onFinal: (text) => {
+        setInterim("");
+        setDraft((current) =>
+          mergeSpeechSegment({
+            currentDraft: current,
+            incoming: text,
+            items: activeRef.current?.items ?? [],
+          }),
+        );
+      },
+      onError: (message) => {
+        if (!message) return;
+        toast.error(message);
+        setListening(false);
+        setInterim("");
+      },
     });
     setListening(true);
   };
@@ -205,10 +233,20 @@ export default function RecitePage() {
           mastery,
           results,
         });
-        await Promise.all([
-          api.saveMastery(nextMastery),
-          api.saveSession(session),
-        ]);
+        if (active.reviewSource === "weeklyReview") {
+          const schedule = await api.getSchedule(active.corpusId);
+          const nextSchedule = clearWeeklyReviewPending(schedule);
+          await Promise.all([
+            api.saveSchedule(nextSchedule),
+            api.saveMastery(nextMastery),
+            api.saveSession(session),
+          ]);
+        } else {
+          await Promise.all([
+            api.saveMastery(nextMastery),
+            api.saveSession(session),
+          ]);
+        }
       }
 
       setLastResultId(session.id);
@@ -258,6 +296,7 @@ export default function RecitePage() {
             onClick={() => {
               setMode(value);
               setListening(false);
+              setInterim("");
               speechRef.current.stop();
             }}
           >
@@ -342,22 +381,36 @@ export default function RecitePage() {
       ) : (
         <div className="flex-1 space-y-3">
           <Textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            value={mode === "voice" && listening ? `${draft}${interim}` : draft}
+            onChange={(e) => {
+              if (listening) return;
+              setDraft(e.target.value);
+            }}
+            readOnly={mode === "voice" && listening}
             placeholder={
               mode === "voice"
-                ? "语音识别结果会写到这里，也可手改"
+                ? listening
+                  ? "正在听写，请说话…"
+                  : "语音识别结果会写到这里，也可手改"
                 : "按顺序默写这一篇"
             }
             className="min-h-48 passage-text"
           />
           {mode === "voice" && (
-            <Button
-              variant={listening ? "default" : "secondary"}
-              onClick={toggleListen}
-            >
-              {listening ? "停止识别" : "开始语音"}
-            </Button>
+            <div className="flex items-center gap-3">
+              <Button
+                variant={listening ? "default" : "secondary"}
+                onClick={toggleListen}
+              >
+                {listening ? "停止识别" : "开始语音"}
+              </Button>
+              {listening ? (
+                <p className="text-sm font-bold text-primary">
+                  识别中
+                  {interim ? " · 实时出字" : " · 请说话"}
+                </p>
+              ) : null}
+            </div>
           )}
         </div>
       )}

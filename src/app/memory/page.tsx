@@ -12,6 +12,11 @@ import {
   resolvePracticeConfig,
 } from "@/domain/practiceConfig";
 import {
+  isChapterDailyReviewCorpus,
+  resolveWeeklyReviewWeekday,
+  WEEKDAY_LABELS,
+} from "@/domain/chapterDailyReview";
+import {
   countMasteredItems,
   DIVISION_MODE_LABEL,
   DIVISION_MODES,
@@ -117,6 +122,17 @@ export default function MemoryPage() {
     toast.success(`划分方式：${DIVISION_MODE_LABEL[mode]}`);
   };
 
+  const saveWeeklyReviewWeekday = async (weekday: number) => {
+    if (!settings) return;
+    const next: Settings = {
+      ...settings,
+      weeklyReviewWeekday: weekday,
+    };
+    await api.saveSettings(next);
+    setSettings(next);
+    toast.success(`周复习日：${WEEKDAY_LABELS[weekday]}`);
+  };
+
   if (!settings) {
     return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
   }
@@ -220,6 +236,31 @@ export default function MemoryPage() {
               </div>
             ) : null}
           </Card>
+
+          {isChapterDailyReviewCorpus(corpus.id) ? (
+            <Card>
+              <CardTitle>周复习日</CardTitle>
+              <CardDescription className="mt-1">
+                伤寒 /
+                金匮：当天只复习历史已学篇与当前篇已学条，不背新；未完成会持续提醒。默认周日。
+              </CardDescription>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {WEEKDAY_LABELS.map((label, weekday) => (
+                  <Button
+                    key={label}
+                    variant={
+                      resolveWeeklyReviewWeekday(settings) === weekday
+                        ? "default"
+                        : "secondary"
+                    }
+                    onClick={() => void saveWeeklyReviewWeekday(weekday)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </Card>
+          ) : null}
         </>
       ) : null}
 

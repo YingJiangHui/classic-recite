@@ -13,6 +13,15 @@ import {
   resolvePracticeConfig,
 } from "@/domain/practiceConfig";
 import {
+  ensureWeeklyReviewPending,
+  getDailyChapterReviewItems,
+  getWeeklyReviewItems,
+  isChapterDailyReviewCorpus,
+  listLearnedChapterKeys,
+  shouldBlockFreshOnWeeklyReview,
+  shouldShowWeeklyReviewCard,
+} from "@/domain/chapterDailyReview";
+import {
   countMasteredItems,
   getFreshItems,
   getReviewItems,
@@ -21,7 +30,7 @@ import {
   sumPerfectCount,
 } from "@/domain/schedule";
 import { applyScope } from "@/domain/scope";
-import { formatDuration } from "@/lib/utils";
+import { formatDuration, todayKey } from "@/lib/utils";
 import {
   clearFreshChapterPick,
   getFreshChapterPick,
@@ -92,7 +101,22 @@ export default function TodayPage() {
         }
         setSettings(nextSettings);
         setCorpus(c ?? null);
-        setSchedule(sch);
+        let nextSchedule = sch;
+        if (c && isChapterDailyReviewCorpus(c.id)) {
+          const weeklyItems = getWeeklyReviewItems({ corpus: c, mastery: m });
+          if (
+            shouldShowWeeklyReviewCard({
+              schedule: sch,
+              settings: nextSettings,
+              hasItems: weeklyItems.length > 0,
+            }) &&
+            !sch.weeklyReviewPendingDate
+          ) {
+            nextSchedule = ensureWeeklyReviewPending(sch, todayKey());
+            await api.saveSchedule(nextSchedule);
+          }
+        }
+        setSchedule(nextSchedule);
         setMastery(m);
         setSessionsDuration(sessions.reduce((sum, x) => sum + x.durationMs, 0));
         setSelectedChapter(getFreshChapterPick());
@@ -134,7 +158,52 @@ export default function TodayPage() {
     return getReviewItems({ corpus, mastery, range: reviewRange });
   }, [corpus, mastery, reviewRange]);
 
+  const chapterReviewEnabled = Boolean(
+    corpus && isChapterDailyReviewCorpus(corpus.id),
+  );
+
+  const weeklyReviewItems = useMemo(() => {
+    if (!corpus || !chapterReviewEnabled) return [];
+    return getWeeklyReviewItems({ corpus, mastery });
+  }, [corpus, mastery, chapterReviewEnabled]);
+
+  const dailyChapterItems = useMemo(() => {
+    if (!corpus || !schedule || !chapterReviewEnabled) return [];
+    return getDailyChapterReviewItems({ schedule, corpus, mastery });
+  }, [corpus, schedule, mastery, chapterReviewEnabled]);
+
+  const showWeeklyReview = Boolean(
+    chapterReviewEnabled &&
+    schedule &&
+    settings &&
+    shouldShowWeeklyReviewCard({
+      schedule,
+      settings,
+      hasItems: weeklyReviewItems.length > 0,
+    }),
+  );
+
+  const blockFresh = Boolean(
+    chapterReviewEnabled &&
+    schedule &&
+    settings &&
+    shouldBlockFreshOnWeeklyReview({
+      schedule,
+      settings,
+      hasWeeklyItems: weeklyReviewItems.length > 0,
+    }),
+  );
+
+  const learnedChapterKeys = useMemo(() => {
+    if (!corpus || !chapterReviewEnabled) return [];
+    return listLearnedChapterKeys({ corpus, mastery });
+  }, [corpus, mastery, chapterReviewEnabled]);
+
   const startFresh = () => {
+    if (blockFresh) {
+      toast.message("周复习日请先完成复习，暂不背新");
+      return;
+    }
     if (!corpus || freshItems.length === 0) {
       toast.message("今天没有新条可背");
       return;
@@ -180,6 +249,47 @@ export default function TodayPage() {
       mode: "write",
       items,
       reviewRange,
+      reviewSource: "legacy",
+    });
+    router.push("/review");
+  };
+
+  const openWeeklyReview = () => {
+    if (!corpus || weeklyReviewItems.length === 0) {
+      toast.message("暂无已学条文可复习");
+      return;
+    }
+    setActiveRecite({
+      corpusId: corpus.id,
+      kind: "review",
+      mode: "write",
+      items: weeklyReviewItems,
+      poolItemIds: weeklyReviewItems.map((item) => item.id),
+      reviewSource: "weeklyReview",
+      chapterKeys: learnedChapterKeys,
+    });
+    router.push("/review");
+  };
+
+  const openDailyChapterReview = () => {
+    if (!corpus || !schedule?.activePushChapterKey) {
+      toast.message("学过几条后，将每日复习本篇已学内容");
+      return;
+    }
+    if (dailyChapterItems.length === 0) {
+      toast.message("本篇尚无已学条文");
+      return;
+    }
+    const chapterKey = schedule.activePushChapterKey;
+    setActiveRecite({
+      corpusId: corpus.id,
+      kind: "review",
+      mode: "write",
+      items: dailyChapterItems,
+      poolItemIds: dailyChapterItems.map((item) => item.id),
+      scope: { type: "chapter", chapter: chapterKey },
+      reviewSource: "chapterDaily",
+      chapterKeys: [chapterKey],
     });
     router.push("/review");
   };
@@ -254,12 +364,76 @@ export default function TodayPage() {
         </p>
       </Card>
 
+      {showWeeklyReview ? (
+        <Card>
+          <CardTitle>周复习日</CardTitle>
+          <CardDescription className="mt-1">
+            复习历史已学篇与当前篇已学条文；今日只复习、不背新。未完成会持续显示。
+          </CardDescription>
+          <p className="mt-2 text-sm font-bold">
+            {learnedChapterKeys.length} 篇 · 共 {weeklyReviewItems.length}{" "}
+            {practice.unitLabel}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {learnedChapterKeys.slice(0, 4).map((key) => (
+              <Badge key={key}>{key}</Badge>
+            ))}
+            {learnedChapterKeys.length > 4 ? (
+              <Badge>+{learnedChapterKeys.length - 4} 篇</Badge>
+            ) : null}
+          </div>
+          <Button className="mt-4" size="wide" onClick={openWeeklyReview}>
+            进入周复习
+          </Button>
+        </Card>
+      ) : null}
+
+      {chapterReviewEnabled && !showWeeklyReview ? (
+        <Card>
+          <CardTitle>今日复习任务</CardTitle>
+          <CardDescription className="mt-1">
+            每日复习当前篇已学内容
+            {schedule.activePushChapterKey
+              ? `（${schedule.activePushChapterKey}）`
+              : ""}
+            。
+          </CardDescription>
+          {dailyChapterItems.length > 0 ? (
+            <>
+              <p className="mt-2 text-sm font-bold">
+                将复习 {dailyChapterItems.length} {practice.unitLabel}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {dailyChapterItems.slice(0, 8).map((item) => (
+                  <Badge key={item.id}>#{item.no ?? item.id}</Badge>
+                ))}
+                {dailyChapterItems.length > 8 ? (
+                  <Badge>+{dailyChapterItems.length - 8}</Badge>
+                ) : null}
+              </div>
+              <Button
+                className="mt-4"
+                size="wide"
+                onClick={openDailyChapterReview}
+              >
+                进入复习
+              </Button>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              学过几条后，将每日复习本篇已学内容
+            </p>
+          )}
+        </Card>
+      ) : null}
+
       {divisionMode === "chapter" ? (
         <Card>
           <CardTitle>今日课</CardTitle>
           <CardDescription className="mt-1">
             每天 {settings.dailyNewCount} {practice.unitLabel}
             。未选篇则从头按序；选篇后在该篇内取条。
+            {blockFresh ? " 周复习未完成时暂不背新。" : ""}
           </CardDescription>
           <p className="mt-2 text-sm font-bold">
             {selectedChapter ? (
@@ -296,7 +470,7 @@ export default function TodayPage() {
             </Button>
             <Button
               size="wide"
-              disabled={freshItems.length === 0}
+              disabled={freshItems.length === 0 || blockFresh}
               onClick={startFresh}
             >
               先读后背
@@ -309,6 +483,7 @@ export default function TodayPage() {
           <CardDescription className="mt-1">
             每天 {settings.dailyNewCount} {practice.unitLabel}
             ；未背到的会留到下次篇首。
+            {blockFresh ? " 周复习未完成时暂不背新。" : ""}
           </CardDescription>
           <div className="mt-3 flex flex-wrap gap-2">
             {freshItems.length === 0 ? (
@@ -322,7 +497,7 @@ export default function TodayPage() {
           <Button
             className="mt-4"
             size="wide"
-            disabled={freshItems.length === 0}
+            disabled={freshItems.length === 0 || blockFresh}
             onClick={startFresh}
           >
             先读再背
