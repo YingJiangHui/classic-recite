@@ -75,16 +75,24 @@ export function pickFromPool(params: {
 }
 
 /**
- * 再加一条：在 pool 中找尚未进入 current 的下一条。
- * 原序：按 pool 数组顺序取第一个未选中的。
- * 乱序开练时同样按 pool 顺序追加（池已是乱序结果）。
+ * 再加一条：在 pool 中接续当前课最后一条之后的下一条。
+ * 例如当前到第 6 条，应加第 7 条，而不是回填池首未选中的第 1 条。
  */
 export function nextItemFromPool(params: {
   pool: CorpusItem[];
   current: CorpusItem[];
 }): CorpusItem | null {
   const selected = new Set(params.current.map((item) => item.id));
-  for (const item of params.pool) {
+  if (params.current.length === 0) {
+    return params.pool.find((item) => !selected.has(item.id)) ?? null;
+  }
+
+  const lastId = params.current[params.current.length - 1]?.id;
+  const lastIdx = params.pool.findIndex((item) => item.id === lastId);
+  const start = lastIdx >= 0 ? lastIdx + 1 : 0;
+
+  for (let i = start; i < params.pool.length; i += 1) {
+    const item = params.pool[i];
     if (!selected.has(item.id)) return item;
   }
   return null;
