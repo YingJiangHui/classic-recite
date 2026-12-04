@@ -7,6 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import * as api from "@/data/api";
 import { splitSentences } from "@/domain/normalize";
+import { nextHintKey } from "@/domain/hintProgress";
+import {
+  isDraftWorthSaving,
+  toDraftType,
+  type ReciteDraft,
+} from "@/domain/reciteDraft";
 import { scorePassage } from "@/domain/score";
 import { clearWeeklyReviewPending } from "@/domain/chapterDailyReview";
 import {
@@ -60,13 +66,37 @@ export default function RecitePage() {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [recallDone, setRecallDone] = useState(false);
+  const [ready, setReady] = useState(false);
   const timerRef = useRef(createTimer());
   const speechRef = useRef(createWebSpeechProvider());
   const activeRef = useRef<ActiveRecite | null>(null);
+  const modeRef = useRef<ReciteMode>("write");
+  const draftRef = useRef("");
+  const revealedRef = useRef<Set<string>>(new Set());
+  const selfMarkedRef = useRef<Set<string>>(new Set());
+  const recallDoneRef = useRef(false);
+  const startedAtRef = useRef(new Date().toISOString());
+  const skipPersistRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     activeRef.current = active;
   }, [active]);
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+  useEffect(() => {
+    revealedRef.current = revealed;
+  }, [revealed]);
+  useEffect(() => {
+    selfMarkedRef.current = selfMarked;
+  }, [selfMarked]);
+  useEffect(() => {
+    recallDoneRef.current = recallDone;
+  }, [recallDone]);
 
   const chips = useMemo(() => {
     if (!active) return [];
@@ -80,57 +110,155 @@ export default function RecitePage() {
     );
   }, [active]);
 
+  const persistDraftNow = async () => {
+    if (skipPersistRef.current) return;
+    const current = activeRef.current;
+    if (!current) return;
+    const draftType = toDraftType(current);
+    const payload = {
+      draft: draftRef.current,
+      revealed: revealedRef.current,
+      selfMarked: selfMarkedRef.current,
+      recallDone: recallDoneRef.current,
+    };
+    if (!isDraftWorthSaving(payload)) {
+      await api.deleteReciteDraft(current.corpusId, draftType);
+      return;
+    }
+    const elapsedMs = timerRef.current.snapshot().elapsedMs;
+    const record: ReciteDraft = {
+      id: `${current.corpusId}:${draftType}`,
+      draftType,
+      corpusId: current.corpusId,
+      updatedAt: new Date().toISOString(),
+      startedAt: startedAtRef.current,
+      active: { ...current, mode: modeRef.current },
+      mode: modeRef.current,
+      draft: draftRef.current,
+      revealed: [...revealedRef.current],
+      selfMarked: [...selfMarkedRef.current],
+      recallDone: recallDoneRef.current,
+      elapsedMs,
+    };
+    await api.saveReciteDraft(record);
+  };
+
+  const schedulePersist = () => {
+    if (!ready || skipPersistRef.current) return;
+    if (saveTimerRef.current != null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistDraftNow().catch(() => {
+        /* 草稿落盘失败不打断背诵 */
+      });
+    }, 400);
+  };
+
   useEffect(() => {
     let cancelled = false;
-    const timer = timerRef.current;
     const speech = speechRef.current;
 
-    queueMicrotask(() => {
-      if (cancelled) return;
+    void (async () => {
       const value = getActiveRecite();
       if (!value) {
-        router.replace("/");
+        if (!cancelled) router.replace("/");
         return;
       }
+      const draftType = toDraftType(value);
+      const saved = await api.getReciteDraft(value.corpusId, draftType);
+      if (cancelled) return;
+
       setActive(value);
-      setMode(value.mode);
-      timer.start();
-    });
+      if (saved && isDraftWorthSaving(saved)) {
+        setMode(saved.mode);
+        setDraft(saved.draft);
+        setRevealed(new Set(saved.revealed));
+        setSelfMarked(new Set(saved.selfMarked));
+        setRecallDone(saved.recallDone);
+        startedAtRef.current = saved.startedAt;
+        timerRef.current = createTimer({ initialElapsedMs: saved.elapsedMs });
+        setElapsed(saved.elapsedMs);
+        toast.message("已恢复未完成的默写");
+      } else {
+        setMode(value.mode);
+        startedAtRef.current = new Date().toISOString();
+        timerRef.current = createTimer();
+      }
+      timerRef.current.start();
+      setReady(true);
+    })();
 
     const id = window.setInterval(() => {
-      setElapsed(timer.snapshot().elapsedMs);
+      setElapsed(timerRef.current.snapshot().elapsedMs);
     }, 500);
 
     const onVis = () => {
-      if (document.hidden) timer.pause();
-      else timer.resume();
+      if (document.hidden) {
+        timerRef.current.pause();
+        void persistDraftNow().catch(() => undefined);
+      } else {
+        timerRef.current.resume();
+      }
+    };
+    const onPageHide = () => {
+      void persistDraftNow().catch(() => undefined);
     };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pagehide", onPageHide);
 
     return () => {
       cancelled = true;
       window.clearInterval(id);
+      if (saveTimerRef.current != null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pagehide", onPageHide);
       speech.stop();
-      timer.pause();
+      timerRef.current.pause();
+      void persistDraftNow().catch(() => undefined);
     };
   }, [router]);
 
+  useEffect(() => {
+    if (!ready) return;
+    schedulePersist();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on progress fields
+  }, [ready, draft, revealed, selfMarked, recallDone, mode, active]);
+
   const revealNext = () => {
-    const next = chips.find((chip) => !revealed.has(chip.key));
-    if (!next) {
+    if (!active) return;
+    const draftForHint = mode === "voice" ? `${draft}${interim}` : draft;
+    const key = nextHintKey({
+      items: active.items,
+      draft: draftForHint,
+      revealed,
+    });
+    if (!key) {
       toast.message("已经全部提示");
       return;
     }
-    setRevealed((prev) => new Set(prev).add(next.key));
+    setRevealed((prev) => new Set(prev).add(key));
   };
 
   const resetDraft = () => {
+    if (!window.confirm("确认重背？当前默写与提示将清空且不可恢复")) {
+      return;
+    }
     setDraft("");
     setInterim("");
     setRevealed(new Set());
     setSelfMarked(new Set());
     setRecallDone(false);
+    timerRef.current.reset(0);
+    setElapsed(0);
+    timerRef.current.start();
+    startedAtRef.current = new Date().toISOString();
+    if (active) {
+      void api
+        .deleteReciteDraft(active.corpusId, toDraftType(active))
+        .catch(() => undefined);
+    }
   };
 
   const toggleListen = () => {
@@ -170,6 +298,11 @@ export default function RecitePage() {
 
   const submit = async () => {
     if (!active) return;
+    skipPersistRef.current = true;
+    if (saveTimerRef.current != null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
     const durationMs = timerRef.current.stop();
     const results = scorePassage({
       items: active.items,
@@ -225,6 +358,7 @@ export default function RecitePage() {
           api.saveSchedule(nextSchedule),
           api.saveMastery(nextMastery),
           api.saveSession(session),
+          api.deleteReciteDraft(active.corpusId, toDraftType(active)),
         ]);
       } else {
         const mastery = await api.listMastery(active.corpusId);
@@ -240,11 +374,13 @@ export default function RecitePage() {
             api.saveSchedule(nextSchedule),
             api.saveMastery(nextMastery),
             api.saveSession(session),
+            api.deleteReciteDraft(active.corpusId, toDraftType(active)),
           ]);
         } else {
           await Promise.all([
             api.saveMastery(nextMastery),
             api.saveSession(session),
+            api.deleteReciteDraft(active.corpusId, toDraftType(active)),
           ]);
         }
       }
@@ -254,6 +390,7 @@ export default function RecitePage() {
       speechRef.current.stop();
       router.replace(`/result?id=${session.id}`);
     } catch (error) {
+      skipPersistRef.current = false;
       toast.error("保存失败");
       throw error;
     }

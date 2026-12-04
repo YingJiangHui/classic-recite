@@ -1,12 +1,33 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import * as api from "@/data/api";
 import { formatDuration } from "@/lib/utils";
-import type { AppExport, ItemMastery, ReciteSession } from "@/types/corpus";
+import type {
+  AppExport,
+  ItemMastery,
+  ReciteSession,
+  SessionKind,
+} from "@/types/corpus";
+
+const KIND_LABEL: Record<SessionKind, string> = {
+  fresh: "今日新条",
+  review: "复习",
+  full: "全文",
+  scope: "篇章",
+};
+
+/** 本课完成度：各条 alignmentRate 平均 */
+function sessionCompletionPercent(session: ReciteSession): number {
+  const results = session.results ?? [];
+  if (results.length === 0) return 0;
+  const sum = results.reduce((acc, r) => acc + (r.alignmentRate || 0), 0);
+  return Math.round((sum / results.length) * 100);
+}
 
 export default function ArchivePage() {
   const [sessions, setSessions] = useState<ReciteSession[]>([]);
@@ -67,25 +88,34 @@ export default function ArchivePage() {
 
       <Card>
         <CardTitle>按次</CardTitle>
-        <CardDescription className="mt-1">最近背诵会话</CardDescription>
+        <CardDescription className="mt-1">
+          最近背诵会话 · 点击查看对照结果
+        </CardDescription>
         <div className="mt-3 space-y-3">
           {sessions.length === 0 && (
             <p className="text-sm text-muted-foreground">还没有记录</p>
           )}
-          {sessions.map((session) => (
-            <div
-              key={session.id}
-              className="rounded-xl border border-border p-3"
-            >
-              <p className="font-bold">
-                {session.kind} · {formatDuration(session.durationMs)}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {new Date(session.submittedAt).toLocaleString()} · 完全背会 +
-                {session.newPerfectCount}
-              </p>
-            </div>
-          ))}
+          {sessions.map((session) => {
+            const pct = sessionCompletionPercent(session);
+            const total =
+              session.itemIds?.length || session.results?.length || 0;
+            return (
+              <Link
+                key={session.id}
+                href={`/result?id=${encodeURIComponent(session.id)}`}
+                className="block rounded-xl border border-border p-3 transition-colors hover:border-primary hover:bg-soft-primary/40"
+              >
+                <p className="font-bold">
+                  {KIND_LABEL[session.kind] ?? session.kind} ·{" "}
+                  {formatDuration(session.durationMs)} · 完成 {pct}%
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {new Date(session.submittedAt).toLocaleString()} · {total} 条
+                  · 完全背会 +{session.newPerfectCount}
+                </p>
+              </Link>
+            );
+          })}
         </div>
       </Card>
 

@@ -11,6 +11,11 @@ import {
   normalizeSchedule,
   normalizeSettings,
 } from "@/domain/schedule";
+import {
+  reciteDraftId,
+  type ReciteDraft,
+  type ReciteDraftType,
+} from "@/domain/reciteDraft";
 import type {
   AppExport,
   Corpus,
@@ -26,10 +31,11 @@ interface CorpusReciteDB extends DBSchema {
   schedules: { key: string; value: ScheduleState };
   mastery: { key: string; value: ItemMastery };
   sessions: { key: string; value: ReciteSession };
+  reciteDrafts: { key: string; value: ReciteDraft };
 }
 
 const DB_NAME = "corpus-recite";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const SETTINGS_KEY = "default";
 
 let dbPromise: Promise<IDBPDatabase<CorpusReciteDB>> | null = null;
@@ -38,11 +44,24 @@ function getDb() {
   if (!dbPromise) {
     dbPromise = openDB<CorpusReciteDB>(DB_NAME, DB_VERSION, {
       upgrade(db) {
-        db.createObjectStore("corpora", { keyPath: "id" });
-        db.createObjectStore("settings");
-        db.createObjectStore("schedules", { keyPath: "corpusId" });
-        db.createObjectStore("mastery", { keyPath: "itemId" });
-        db.createObjectStore("sessions", { keyPath: "id" });
+        if (!db.objectStoreNames.contains("corpora")) {
+          db.createObjectStore("corpora", { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains("settings")) {
+          db.createObjectStore("settings");
+        }
+        if (!db.objectStoreNames.contains("schedules")) {
+          db.createObjectStore("schedules", { keyPath: "corpusId" });
+        }
+        if (!db.objectStoreNames.contains("mastery")) {
+          db.createObjectStore("mastery", { keyPath: "itemId" });
+        }
+        if (!db.objectStoreNames.contains("sessions")) {
+          db.createObjectStore("sessions", { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains("reciteDrafts")) {
+          db.createObjectStore("reciteDrafts", { keyPath: "id" });
+        }
       },
     });
   }
@@ -69,12 +88,15 @@ export async function getSettings(): Promise<Settings> {
   const settings = withBuiltinCorpus(
     normalizeSettings(raw ?? createDefaultSettings()),
   );
-  if (
+  // 任一归一化字段与磁盘不一致就写回（含新增的 weeklyReviewWeekday 等）
+  const dirty =
     !raw ||
     raw.dailyNewCount !== settings.dailyNewCount ||
     raw.activeCorpusId !== settings.activeCorpusId ||
-    raw.colorMode !== settings.colorMode
-  ) {
+    raw.colorMode !== settings.colorMode ||
+    raw.divisionMode !== settings.divisionMode ||
+    raw.weeklyReviewWeekday !== settings.weeklyReviewWeekday;
+  if (dirty) {
     await db.put("settings", settings, SETTINGS_KEY);
   }
   return settings;
@@ -132,6 +154,38 @@ export async function getSession(
 ): Promise<ReciteSession | undefined> {
   const db = await getDb();
   return db.get("sessions", id);
+}
+
+export async function saveReciteDraft(draft: ReciteDraft): Promise<void> {
+  const db = await getDb();
+  await db.put("reciteDrafts", {
+    ...draft,
+    id: reciteDraftId(draft.corpusId, draft.draftType),
+  });
+}
+
+export async function getReciteDraft(
+  corpusId: string,
+  draftType: ReciteDraftType,
+): Promise<ReciteDraft | undefined> {
+  const db = await getDb();
+  return db.get("reciteDrafts", reciteDraftId(corpusId, draftType));
+}
+
+export async function deleteReciteDraft(
+  corpusId: string,
+  draftType: ReciteDraftType,
+): Promise<void> {
+  const db = await getDb();
+  await db.delete("reciteDrafts", reciteDraftId(corpusId, draftType));
+}
+
+export async function listReciteDrafts(
+  corpusId?: string,
+): Promise<ReciteDraft[]> {
+  const db = await getDb();
+  const all = await db.getAll("reciteDrafts");
+  return corpusId ? all.filter((d) => d.corpusId === corpusId) : all;
 }
 
 export async function exportAll(): Promise<AppExport> {

@@ -32,6 +32,11 @@ import {
 import { applyScope } from "@/domain/scope";
 import { formatDuration, todayKey } from "@/lib/utils";
 import {
+  promptResumeOrFresh,
+  type ReciteDraft,
+  type ReciteDraftType,
+} from "@/domain/reciteDraft";
+import {
   clearFreshChapterPick,
   getFreshChapterPick,
   setActiveRecite,
@@ -45,6 +50,33 @@ import type {
 
 type ReviewRange = "1" | "2" | "3" | "7" | "all";
 
+function CardTitleRow({
+  title,
+  draft,
+  onContinue,
+}: {
+  title: string;
+  draft?: ReciteDraft;
+  onContinue?: () => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <CardTitle className="min-w-0 flex-1">{title}</CardTitle>
+      {draft && onContinue ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          onClick={onContinue}
+        >
+          继续背
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export default function TodayPage() {
   const router = useRouter();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -55,6 +87,9 @@ export default function TodayPage() {
   const [reviewRange, setReviewRange] = useState<ReviewRange>("2");
   const [selectedChapter, setSelectedChapter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [draftsByType, setDraftsByType] = useState<
+    Partial<Record<ReciteDraftType, ReciteDraft>>
+  >({});
 
   useEffect(() => {
     void (async () => {
@@ -65,11 +100,12 @@ export default function TodayPage() {
           setLoading(false);
           return;
         }
-        const [c, sch, m, sessions] = await Promise.all([
+        const [c, sch, m, sessions, drafts] = await Promise.all([
           api.getCorpus(s.activeCorpusId),
           api.getSchedule(s.activeCorpusId),
           api.listMastery(s.activeCorpusId),
           api.listSessions(s.activeCorpusId),
+          api.listReciteDrafts(s.activeCorpusId),
         ]);
         let nextSettings = s;
         if (c) {
@@ -120,6 +156,9 @@ export default function TodayPage() {
         setMastery(m);
         setSessionsDuration(sessions.reduce((sum, x) => sum + x.durationMs, 0));
         setSelectedChapter(getFreshChapterPick());
+        const nextDrafts: Partial<Record<ReciteDraftType, ReciteDraft>> = {};
+        for (const d of drafts) nextDrafts[d.draftType] = d;
+        setDraftsByType(nextDrafts);
       } catch (error) {
         toast.error("读取本地数据失败");
         throw error;
@@ -199,31 +238,65 @@ export default function TodayPage() {
     return listLearnedChapterKeys({ corpus, mastery });
   }, [corpus, mastery, chapterReviewEnabled]);
 
-  const startFresh = () => {
-    if (blockFresh) {
-      toast.message("周复习日请先完成复习，暂不背新");
+  const continueDraft = (draft: ReciteDraft) => {
+    setActiveRecite(draft.active);
+    router.push("/recite");
+  };
+
+  const withDraftGate = async (
+    draftType: ReciteDraftType,
+    proceed: () => void,
+  ) => {
+    if (!corpus) return;
+    const existing =
+      draftsByType[draftType] ??
+      (await api.getReciteDraft(corpus.id, draftType));
+    if (!existing) {
+      proceed();
       return;
     }
-    if (!corpus || freshItems.length === 0) {
-      toast.message("今天没有新条可背");
+    const choice = promptResumeOrFresh();
+    if (choice === "resume") {
+      continueDraft(existing);
       return;
     }
-    const useChapter = divisionMode === "chapter" && Boolean(selectedChapter);
-    // 选篇：池=整篇；未选篇：不限池（按全书下一条再加），避免池=本课导致「再加一条」灰掉
-    setActiveRecite({
-      corpusId: corpus.id,
-      kind: "fresh",
-      mode: "write",
-      items: freshItems,
-      ...(useChapter
-        ? {
-            poolItemIds: chapterPool.map((item) => item.id),
-            chapterKeys: selectedChapter ? [selectedChapter] : undefined,
-          }
-        : {}),
-      divisionMode,
+    if (choice === "abort") return;
+    await api.deleteReciteDraft(corpus.id, draftType);
+    setDraftsByType((prev) => {
+      const next = { ...prev };
+      delete next[draftType];
+      return next;
     });
-    router.push("/review");
+    proceed();
+  };
+
+  const startFresh = () => {
+    void withDraftGate("learn", () => {
+      if (blockFresh) {
+        toast.message("周复习日请先完成复习，暂不背新");
+        return;
+      }
+      if (!corpus || freshItems.length === 0) {
+        toast.message("今天没有新条可背");
+        return;
+      }
+      const useChapter = divisionMode === "chapter" && Boolean(selectedChapter);
+      // 选篇：池=整篇；未选篇：不限池（按全书下一条再加），避免池=本课导致「再加一条」灰掉
+      setActiveRecite({
+        corpusId: corpus.id,
+        kind: "fresh",
+        mode: "write",
+        items: freshItems,
+        ...(useChapter
+          ? {
+              poolItemIds: chapterPool.map((item) => item.id),
+              chapterKeys: selectedChapter ? [selectedChapter] : undefined,
+            }
+          : {}),
+        divisionMode,
+      });
+      router.push("/review");
+    });
   };
 
   const clearChapterPick = () => {
@@ -233,83 +306,101 @@ export default function TodayPage() {
   };
 
   const openReview = () => {
-    if (!corpus) return;
-    if (reviewRange !== "all" && reviewItems.length === 0) {
-      toast.message("近几日暂无可复习的条文，可选全文复习");
-      return;
-    }
-    const items = reviewRange === "all" ? corpus.items : reviewItems;
-    if (items.length === 0) {
-      toast.message("当前语料没有条文");
-      return;
-    }
-    setActiveRecite({
-      corpusId: corpus.id,
-      kind: "review",
-      mode: "write",
-      items,
-      reviewRange,
-      reviewSource: "legacy",
+    void withDraftGate("review", () => {
+      if (!corpus) return;
+      if (reviewRange !== "all" && reviewItems.length === 0) {
+        toast.message("近几日暂无可复习的条文，可选全文复习");
+        return;
+      }
+      const items = reviewRange === "all" ? corpus.items : reviewItems;
+      if (items.length === 0) {
+        toast.message("当前语料没有条文");
+        return;
+      }
+      setActiveRecite({
+        corpusId: corpus.id,
+        kind: "review",
+        mode: "write",
+        items,
+        reviewRange,
+        reviewSource: "legacy",
+      });
+      router.push("/review");
     });
-    router.push("/review");
   };
 
   const openWeeklyReview = () => {
-    if (!corpus || weeklyReviewItems.length === 0) {
-      toast.message("暂无已学条文可复习");
-      return;
-    }
-    setActiveRecite({
-      corpusId: corpus.id,
-      kind: "review",
-      mode: "write",
-      items: weeklyReviewItems,
-      poolItemIds: weeklyReviewItems.map((item) => item.id),
-      reviewSource: "weeklyReview",
-      chapterKeys: learnedChapterKeys,
+    void withDraftGate("review", () => {
+      if (!corpus || weeklyReviewItems.length === 0) {
+        toast.message("暂无已学条文可复习");
+        return;
+      }
+      setActiveRecite({
+        corpusId: corpus.id,
+        kind: "review",
+        mode: "write",
+        items: weeklyReviewItems,
+        poolItemIds: weeklyReviewItems.map((item) => item.id),
+        reviewSource: "weeklyReview",
+        chapterKeys: learnedChapterKeys,
+      });
+      router.push("/review");
     });
-    router.push("/review");
   };
 
   const openDailyChapterReview = () => {
-    if (!corpus || !schedule?.activePushChapterKey) {
-      toast.message("学过几条后，将每日复习本篇已学内容");
-      return;
-    }
-    if (dailyChapterItems.length === 0) {
-      toast.message("本篇尚无已学条文");
-      return;
-    }
-    const chapterKey = schedule.activePushChapterKey;
-    setActiveRecite({
-      corpusId: corpus.id,
-      kind: "review",
-      mode: "write",
-      items: dailyChapterItems,
-      poolItemIds: dailyChapterItems.map((item) => item.id),
-      scope: { type: "chapter", chapter: chapterKey },
-      reviewSource: "chapterDaily",
-      chapterKeys: [chapterKey],
+    void withDraftGate("review", () => {
+      if (!corpus || !schedule?.activePushChapterKey) {
+        toast.message("学过几条后，将每日复习本篇已学内容");
+        return;
+      }
+      if (dailyChapterItems.length === 0) {
+        toast.message("本篇尚无已学条文");
+        return;
+      }
+      const chapterKey = schedule.activePushChapterKey;
+      setActiveRecite({
+        corpusId: corpus.id,
+        kind: "review",
+        mode: "write",
+        items: dailyChapterItems,
+        poolItemIds: dailyChapterItems.map((item) => item.id),
+        scope: { type: "chapter", chapter: chapterKey },
+        reviewSource: "chapterDaily",
+        chapterKeys: [chapterKey],
+      });
+      router.push("/review");
     });
-    router.push("/review");
   };
 
   const startFull = () => {
-    if (!corpus || corpus.items.length === 0) {
-      toast.message("请先启用一本语料");
-      return;
-    }
-    setActiveRecite({
-      corpusId: corpus.id,
-      kind: "full",
-      mode: "write",
-      items: corpus.items,
+    void withDraftGate("full", () => {
+      if (!corpus || corpus.items.length === 0) {
+        toast.message("请先启用一本语料");
+        return;
+      }
+      setActiveRecite({
+        corpusId: corpus.id,
+        kind: "full",
+        mode: "write",
+        items: corpus.items,
+      });
+      router.push("/review");
     });
-    router.push("/review");
+  };
+
+  const openScopePicker = () => {
+    void withDraftGate("scope", () => {
+      router.push("/chapter");
+    });
   };
 
   if (loading) {
-    return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
+    return (
+      <p className="pt-8 text-center text-muted-foreground">
+        正在打开本地数据与语料…
+      </p>
+    );
   }
 
   if (!settings?.activeCorpusId || !corpus || !schedule) {
@@ -318,9 +409,10 @@ export default function TodayPage() {
         <p className="text-sm text-muted-foreground">背诵模块</p>
         <h1 className="text-2xl font-bold">背诵</h1>
         <Card>
-          <CardTitle>语料加载中或失败</CardTitle>
+          <CardTitle>语料未就绪</CardTitle>
           <CardDescription className="mt-2">
-            伤寒论、素问等语料随应用内置。若长时间未出现，请刷新页面。
+            本地库或内置语料读取失败（不会自动重试）。可刷新重试；开发时可先注销
+            Service Worker 再硬刷新。
           </CardDescription>
           <Button
             className="mt-4"
@@ -366,7 +458,11 @@ export default function TodayPage() {
 
       {showWeeklyReview ? (
         <Card>
-          <CardTitle>周复习日</CardTitle>
+          <CardTitleRow
+            title="周复习日"
+            draft={draftsByType.review}
+            onContinue={() => continueDraft(draftsByType.review!)}
+          />
           <CardDescription className="mt-1">
             复习历史已学篇与当前篇已学条文；今日只复习、不背新。未完成会持续显示。
           </CardDescription>
@@ -390,7 +486,11 @@ export default function TodayPage() {
 
       {chapterReviewEnabled && !showWeeklyReview ? (
         <Card>
-          <CardTitle>今日复习任务</CardTitle>
+          <CardTitleRow
+            title="今日复习任务"
+            draft={draftsByType.review}
+            onContinue={() => continueDraft(draftsByType.review!)}
+          />
           <CardDescription className="mt-1">
             每日复习当前篇已学内容
             {schedule.activePushChapterKey
@@ -429,7 +529,11 @@ export default function TodayPage() {
 
       {divisionMode === "chapter" ? (
         <Card>
-          <CardTitle>今日课</CardTitle>
+          <CardTitleRow
+            title="今日课"
+            draft={draftsByType.learn}
+            onContinue={() => continueDraft(draftsByType.learn!)}
+          />
           <CardDescription className="mt-1">
             每天 {settings.dailyNewCount} {practice.unitLabel}
             。未选篇则从头按序；选篇后在该篇内取条。
@@ -479,7 +583,11 @@ export default function TodayPage() {
         </Card>
       ) : (
         <Card>
-          <CardTitle>今日新条</CardTitle>
+          <CardTitleRow
+            title="今日新条"
+            draft={draftsByType.learn}
+            onContinue={() => continueDraft(draftsByType.learn!)}
+          />
           <CardDescription className="mt-1">
             每天 {settings.dailyNewCount} {practice.unitLabel}
             ；未背到的会留到下次篇首。
@@ -506,7 +614,11 @@ export default function TodayPage() {
       )}
 
       <Card>
-        <CardTitle>复习</CardTitle>
+        <CardTitleRow
+          title="复习"
+          draft={draftsByType.review}
+          onContinue={() => continueDraft(draftsByType.review!)}
+        />
         <CardDescription className="mt-1">
           先看原文，再去背诵。选近几日已打卡的条，或全文复习。
         </CardDescription>
@@ -545,7 +657,11 @@ export default function TodayPage() {
 
       {divisionMode === "sequential" ? (
         <Card>
-          <CardTitle>篇章练习</CardTitle>
+          <CardTitleRow
+            title="篇章练习"
+            draft={draftsByType.scope}
+            onContinue={() => continueDraft(draftsByType.scope!)}
+          />
           <CardDescription className="mt-1">
             按篇开练 · 不占今日进度。如太阴病篇集中练。
           </CardDescription>
@@ -553,7 +669,7 @@ export default function TodayPage() {
             className="mt-4"
             size="wide"
             variant="secondary"
-            onClick={() => router.push("/chapter")}
+            onClick={openScopePicker}
           >
             选择篇章
           </Button>
@@ -561,7 +677,11 @@ export default function TodayPage() {
       ) : null}
 
       <Card>
-        <CardTitle>全文背诵</CardTitle>
+        <CardTitleRow
+          title="全文背诵"
+          draft={draftsByType.full}
+          onContinue={() => continueDraft(draftsByType.full!)}
+        />
         <CardDescription className="mt-1">
           独立入口。先通读全文，再进入默写 / 默背 / 语音。
         </CardDescription>

@@ -3,8 +3,8 @@ export type TimerSnapshot = {
   running: boolean;
 };
 
-export function createTimer() {
-  let elapsedMs = 0;
+export function createTimer(options?: { initialElapsedMs?: number }) {
+  let elapsedMs = Math.max(0, options?.initialElapsedMs ?? 0);
   let running = false;
   let startedAt: number | null = null;
 
@@ -30,6 +30,12 @@ export function createTimer() {
       if (running) return;
       running = true;
       startedAt = Date.now();
+    },
+    /** 重背等场景重置已用时（暂停后再设） */
+    reset(elapsed = 0) {
+      running = false;
+      startedAt = null;
+      elapsedMs = Math.max(0, elapsed);
     },
     stop(): number {
       tick();

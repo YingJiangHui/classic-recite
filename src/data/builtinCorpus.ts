@@ -45,20 +45,31 @@ async function loadCorpus(meta: BuiltinCorpusMeta): Promise<Corpus> {
   let pending = loading.get(meta.id);
   if (!pending) {
     pending = (async () => {
-      const res = await fetch(meta.url);
-      if (!res.ok) {
-        throw new Error(`加载内置语料失败：${meta.id} (${res.status})`);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20_000);
+      try {
+        const res = await fetch(meta.url, { signal: controller.signal });
+        if (!res.ok) {
+          throw new Error(`加载内置语料失败：${meta.id} (${res.status})`);
+        }
+        const json: unknown = await res.json();
+        const validated = validateCorpus(json);
+        if (!validated.ok) {
+          throw new Error(validated.errors.join("；"));
+        }
+        if (validated.corpus.id !== meta.id) {
+          throw new Error(`内置语料 id 应为 ${meta.id}`);
+        }
+        cache.set(meta.id, validated.corpus);
+        return validated.corpus;
+      } catch (error) {
+        const aborted =
+          (error instanceof DOMException || error instanceof Error) &&
+          error.name === "AbortError";
+        throw aborted ? new Error(`加载内置语料超时：${meta.id}`) : error;
+      } finally {
+        clearTimeout(timer);
       }
-      const json: unknown = await res.json();
-      const validated = validateCorpus(json);
-      if (!validated.ok) {
-        throw new Error(validated.errors.join("；"));
-      }
-      if (validated.corpus.id !== meta.id) {
-        throw new Error(`内置语料 id 应为 ${meta.id}`);
-      }
-      cache.set(meta.id, validated.corpus);
-      return validated.corpus;
     })().finally(() => {
       loading.delete(meta.id);
     });
