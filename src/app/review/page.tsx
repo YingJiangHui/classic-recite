@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ClauseFormulas } from "@/components/ClauseFormulas";
 import * as api from "@/data/api";
 import { nextItemFromPool, scopeLabel } from "@/domain/scope";
 import {
@@ -157,6 +158,7 @@ export default function PrepareReadPage() {
             {item.note ? (
               <p className="mt-1 text-sm text-muted-foreground">{item.note}</p>
             ) : null}
+            <ClauseFormulas formulas={item.formulas} />
           </article>
         ))}
       </div>

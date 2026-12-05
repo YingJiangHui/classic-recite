@@ -115,12 +115,19 @@ export function validateCorpus(input: unknown): CorpusValidation {
         errors.push(`items[${index}].text 不能为空`);
         return;
       }
+      const formulas = Array.isArray(item.formulas)
+        ? item.formulas
+            .filter((f): f is string => typeof f === "string")
+            .map((f) => f.trim())
+            .filter(Boolean)
+        : undefined;
       items.push({
         id: item.id,
         text: item.text,
         no: typeof item.no === "string" ? item.no : undefined,
         chapter: typeof item.chapter === "string" ? item.chapter : undefined,
         note: typeof item.note === "string" ? item.note : undefined,
+        ...(formulas && formulas.length > 0 ? { formulas } : {}),
       });
     });
   }
@@ -162,7 +169,11 @@ export const CORPUS_TEMPLATE: Corpus = {
       id: "item-2",
       no: "2",
       chapter: "辨太阳病脉证并治上",
-      text: "太阳病，发热，汗出，恶风，脉缓者，名为中风。",
+      text: "太阳中风，阳浮而阴弱……桂枝汤主之。",
+      formulas: [
+        "桂枝三两，去皮 芍药三两 甘草二两，炙 生姜三两，切 大枣十二枚，擘",
+        "右五味，㕮咀三味，以水七升，微火煮取三升，去滓……",
+      ],
     },
   ],
 };

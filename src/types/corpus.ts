@@ -6,6 +6,10 @@ export type CorpusItem = {
   chapter?: string;
   text: string;
   note?: string;
+  /**
+   * 附属方剂原文（药味、煎服法等），仅供先读展开查阅，不参与背诵评分。
+   */
+  formulas?: string[];
 };
 
 /** 背诵单位：条辩 / 整篇 / 难 / 药味 / 方证 */

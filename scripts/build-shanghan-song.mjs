@@ -2,7 +2,9 @@
  * Build public/samples/shanghan-song.json from guji 宋版伤寒论 markdown.
  *
  * Scope: chapters from 辨太阳病脉证并治上 onward.
- * Skips formula ingredient lists, 右X味 prep, 臣亿 notes, and 汤方 titles.
+ * Clause paras → recite items; formula blocks (药味 / 汤方题 / 右X味) attach to
+ * the preceding clause as `formulas` (read-only expand, not scored).
+ * Skips noise: 臣亿-only shorts, bare 方N, 用前方, etc.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -26,7 +28,13 @@ let buf = [];
 
 function flushPara() {
   if (!current) return;
-  const text = buf.join("").replace(/\u3000/g, "").replace(/\s+/g, "").trim();
+  // 去掉全角缩进；保留药味之间的普通空格，便于展开阅读
+  const text = buf
+    .join("")
+    .replace(/\u3000/g, "")
+    .replace(/[ \t\f\v]+/g, " ")
+    .replace(/\s*\n\s*/g, "")
+    .trim();
   buf = [];
   if (text) current.paras.push(text);
 }
@@ -48,14 +56,26 @@ for (const line of lines) {
 }
 flushPara();
 
-function shouldSkip(text) {
-  const t = text.replace(/^\s*/, "").trim();
+function normalizePara(text) {
+  return text.replace(/^\s*/, "").replace(//g, "").trim();
+}
+
+/** 噪声：不进条文、也不挂方剂 */
+function isNoise(text) {
+  const t = normalizePara(text);
   if (!t || t.length < 4) return true;
-  if (t.startsWith("右")) return true;
-  if (t.startsWith("臣亿")) return true;
-  if (t.startsWith("本云")) return true;
+  if (t.startsWith("臣亿") && !t.startsWith("右")) return true;
+  if (t.startsWith("本云") && t.length < 40) return true;
   if (/^方[一二三四五六七八九十百零〇0-9]+。?$/.test(t)) return true;
   if (/^用前/.test(t) && t.length < 30) return true;
+  return false;
+}
+
+/** 方剂块：挂到上一条辩 */
+function isFormulaPara(text) {
+  const t = normalizePara(text);
+  if (!t) return false;
+  if (t.startsWith("右")) return true;
   if (/汤方[:：]?$/.test(t) && t.length <= 20) return true;
   if (/^[^\d]{1,12}汤方/.test(t) && t.length <= 18) return true;
   const doseHits = (t.match(/两|钱|分|铢|升|合|枚|个/g) || []).length;
@@ -82,19 +102,33 @@ if (startIdx < 0) throw new Error(`chapter not found: ${CLAUSE_CHAPTER_START}`);
 
 const items = [];
 let no = 0;
+let withFormula = 0;
+
 for (const ch of chapters.slice(startIdx)) {
   for (const para of ch.paras) {
-    if (shouldSkip(para)) continue;
-    const text = para.replace(//g, "").trim();
+    const text = normalizePara(para);
     if (!text) continue;
+    if (isNoise(text)) continue;
+    if (isFormulaPara(text)) {
+      const last = items[items.length - 1];
+      if (!last) continue;
+      if (!last.formulas) last.formulas = [];
+      last.formulas.push(text);
+      continue;
+    }
     no += 1;
-    items.push({
+    const item = {
       id: `sh-${no}`,
       no: String(no),
       chapter: ch.chapter,
       text,
-    });
+    };
+    items.push(item);
   }
+}
+
+for (const item of items) {
+  if (item.formulas?.length) withFormula += 1;
 }
 
 const corpus = {
@@ -113,4 +147,6 @@ const corpus = {
 
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, `${JSON.stringify(corpus, null, 2)}\n`, "utf8");
-console.log(`wrote ${items.length} items -> ${OUT}`);
+console.log(
+  `wrote ${items.length} items (${withFormula} with formulas) -> ${OUT}`,
+);
