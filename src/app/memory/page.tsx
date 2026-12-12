@@ -21,6 +21,8 @@ import {
   DIVISION_MODE_LABEL,
   DIVISION_MODES,
   getFreshItems,
+  OMIT_MASTERED_STREAK_OPTIONS,
+  type OmitMasteredStreakDays,
   resolveDivisionModeForCorpus,
   sumPerfectCount,
 } from "@/domain/schedule";
@@ -133,6 +135,17 @@ export default function MemoryPage() {
     toast.success(`周复习日：${WEEKDAY_LABELS[weekday]}`);
   };
 
+  const saveOmitStreakDays = async (days: OmitMasteredStreakDays) => {
+    if (!settings) return;
+    const next: Settings = {
+      ...settings,
+      omitMasteredStreakDays: days,
+    };
+    await api.saveSettings(next);
+    setSettings(next);
+    toast.success(`连续全对 ${days} 日可省略`);
+  };
+
   if (!settings) {
     return <p className="pt-8 text-center text-muted-foreground">加载中…</p>;
   }
@@ -235,6 +248,30 @@ export default function MemoryPage() {
                 </Button>
               </div>
             ) : null}
+          </Card>
+
+          <Card>
+            <CardTitle>连续全对可省略</CardTitle>
+            <CardDescription className="mt-1">
+              本课从首条起，连续若干条各自达到 N
+              个「默写/语音全对日」时可折叠省略（日历日可不连续；同日以最后一次为准）。最少
+              3 日。
+            </CardDescription>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {OMIT_MASTERED_STREAK_OPTIONS.map((n) => (
+                <Button
+                  key={n}
+                  variant={
+                    settings.omitMasteredStreakDays === n
+                      ? "default"
+                      : "secondary"
+                  }
+                  onClick={() => void saveOmitStreakDays(n)}
+                >
+                  {n} 日
+                </Button>
+              ))}
+            </div>
           </Card>
 
           {isChapterDailyReviewCorpus(corpus.id) ? (

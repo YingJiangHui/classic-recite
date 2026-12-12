@@ -634,7 +634,11 @@ export default function TodayPage() {
                   : "border-border bg-card text-muted-foreground"
               }`}
             >
-              {range === "all" ? "全文复习" : `近${range}日`}
+              {range === "all"
+                ? "全文复习"
+                : range === "1"
+                  ? "今日"
+                  : `近${range}日`}
             </button>
           ))}
         </div>

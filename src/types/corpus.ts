@@ -55,6 +55,10 @@ export type Settings = {
    * 伤寒/金匮在该日推送「历史已学篇 + 当前篇已学」且不背新。
    */
   weeklyReviewWeekday: number;
+  /**
+   * 前缀连续全对可省略所需的全对日数：3 | 5 | 7，默认 3。
+   */
+  omitMasteredStreakDays: 3 | 5 | 7;
 };
 
 export type ItemMastery = {
@@ -62,6 +66,11 @@ export type ItemMastery = {
   corpusId: string;
   checkInDates: string[];
   perfectCount: number;
+  /**
+   * 默写/语音「当日末次全对」的日期列表（YYYY-MM-DD）。
+   * 同日末次未全对会剔除当日。
+   */
+  perfectDates?: string[];
   lastSubmittedAt: string | null;
 };
 

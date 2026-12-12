@@ -32,6 +32,19 @@ export function isDivisionMode(value: unknown): value is DivisionMode {
   );
 }
 
+export const OMIT_MASTERED_STREAK_OPTIONS = [3, 5, 7] as const;
+export type OmitMasteredStreakDays =
+  (typeof OMIT_MASTERED_STREAK_OPTIONS)[number];
+
+export function isOmitMasteredStreakDays(
+  value: unknown,
+): value is OmitMasteredStreakDays {
+  return (
+    typeof value === "number" &&
+    (OMIT_MASTERED_STREAK_OPTIONS as readonly number[]).includes(value)
+  );
+}
+
 export function createDefaultSettings(): Settings {
   return {
     dailyNewCount: 3,
@@ -41,6 +54,7 @@ export function createDefaultSettings(): Settings {
     divisionMode: "sequential",
     divisionModeByCorpus: {},
     weeklyReviewWeekday: 0,
+    omitMasteredStreakDays: 3,
   };
 }
 
@@ -70,6 +84,11 @@ export function normalizeSettings(settings: Settings): Settings {
   )
     ? settings.weeklyReviewWeekday
     : 0;
+  const omitMasteredStreakDays = isOmitMasteredStreakDays(
+    settings.omitMasteredStreakDays,
+  )
+    ? settings.omitMasteredStreakDays
+    : 3;
   return {
     ...settings,
     dailyNewCount,
@@ -78,6 +97,7 @@ export function normalizeSettings(settings: Settings): Settings {
     divisionMode,
     divisionModeByCorpus,
     weeklyReviewWeekday,
+    omitMasteredStreakDays,
   };
 }
 
@@ -416,21 +436,42 @@ export function updateMasteryFromResults(params: {
   day?: string;
 }): ItemMastery[] {
   const day = params.day ?? todayKey();
-  const map = new Map(params.mastery.map((m) => [m.itemId, { ...m }]));
+  const map = new Map(
+    params.mastery.map((m) => [
+      m.itemId,
+      { ...m, perfectDates: [...(m.perfectDates ?? [])] },
+    ]),
+  );
 
   for (const result of params.results) {
-    if (!result.reached) continue;
     const prev = map.get(result.itemId) ?? {
       itemId: result.itemId,
       corpusId: params.corpusId,
       checkInDates: [],
       perfectCount: 0,
+      perfectDates: [] as string[],
       lastSubmittedAt: null,
     };
-    if (!prev.checkInDates.includes(day)) {
-      prev.checkInDates = [...prev.checkInDates, day];
+    if (!prev.perfectDates) prev.perfectDates = [];
+
+    // 默写/语音：同日以末次为准更新 perfectDates；默背自测不改写
+    if (!result.selfAssessed) {
+      if (result.perfect) {
+        if (!prev.perfectDates.includes(day)) {
+          prev.perfectDates = [...prev.perfectDates, day];
+        }
+        prev.perfectCount += 1;
+      } else {
+        prev.perfectDates = prev.perfectDates.filter((d) => d !== day);
+      }
     }
-    if (result.perfect) prev.perfectCount += 1;
+
+    if (result.reached) {
+      if (!prev.checkInDates.includes(day)) {
+        prev.checkInDates = [...prev.checkInDates, day];
+      }
+    }
+
     prev.lastSubmittedAt = new Date().toISOString();
     map.set(result.itemId, prev);
   }

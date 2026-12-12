@@ -95,7 +95,8 @@ export async function getSettings(): Promise<Settings> {
     raw.activeCorpusId !== settings.activeCorpusId ||
     raw.colorMode !== settings.colorMode ||
     raw.divisionMode !== settings.divisionMode ||
-    raw.weeklyReviewWeekday !== settings.weeklyReviewWeekday;
+    raw.weeklyReviewWeekday !== settings.weeklyReviewWeekday ||
+    raw.omitMasteredStreakDays !== settings.omitMasteredStreakDays;
   if (dirty) {
     await db.put("settings", settings, SETTINGS_KEY);
   }
