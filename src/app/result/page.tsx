@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { ClauseText } from "@/components/ClauseText";
 import { CompareLegend, ComparePassage } from "@/components/ComparePassage";
 import * as api from "@/data/api";
 import { applyScope, scopeLabel } from "@/domain/scope";
@@ -114,9 +115,14 @@ function ResultBody() {
 
           <div className="mt-4 space-y-2 rounded-xl bg-muted/60 p-3">
             <p className="text-xs font-bold text-muted-foreground">原文</p>
-            <p className="passage-text text-[1.1rem]">
-              {result.originalText || "（无原文）"}
-            </p>
+            {result.originalText ? (
+              <ClauseText
+                text={result.originalText}
+                className="passage-text text-[1.1rem]"
+              />
+            ) : (
+              <p className="passage-text text-[1.1rem]">（无原文）</p>
+            )}
           </div>
 
           {result.hintSpans.length > 0 && (

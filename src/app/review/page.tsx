@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ClauseFormulas } from "@/components/ClauseFormulas";
+import { ClauseText } from "@/components/ClauseText";
 import * as api from "@/data/api";
 import { applyLeadingOmit } from "@/domain/omitMastered";
 import { nextItemFromPool, scopeLabel } from "@/domain/scope";
@@ -52,10 +53,15 @@ function isLegacyReview(active: ActiveRecite): boolean {
   return active.kind === "review" && active.reviewSource === "legacy";
 }
 
-function ClauseBlock({ item }: { item: CorpusItem }) {
+function ClauseBlock({ item, recall }: { item: CorpusItem; recall?: boolean }) {
   return (
     <>
-      <p className="passage-text">{item.text}</p>
+      {recall ? (
+        <span className="mb-1 inline-block rounded-lg border border-primary bg-soft-primary px-2 py-0.5 text-xs font-bold text-primary">
+          背诵召回
+        </span>
+      ) : null}
+      <ClauseText text={item.text} />
       {item.note ? (
         <p className="mt-1 text-sm text-muted-foreground">{item.note}</p>
       ) : null}
@@ -132,17 +138,19 @@ export default function PrepareReadPage() {
   }, [active, legacy, rangeStart, rangeEnd]);
 
   const omitN = settings?.omitMasteredStreakDays ?? 3;
+  const recallIds = active?.recallItemIds;
   const { omitted, remaining } = useMemo(
-    () => applyLeadingOmit(selectedItems, mastery, omitN, skipOmit),
-    [selectedItems, mastery, omitN, skipOmit],
+    () => applyLeadingOmit(selectedItems, mastery, omitN, skipOmit, recallIds),
+    [selectedItems, mastery, omitN, skipOmit, recallIds],
   );
 
   const showOmitSwitch = useMemo(() => {
     if (selectedItems.length === 0) return false;
     return (
-      applyLeadingOmit(selectedItems, mastery, omitN, false).omitted.length > 0
+      applyLeadingOmit(selectedItems, mastery, omitN, false, recallIds).omitted
+        .length > 0
     );
-  }, [selectedItems, mastery, omitN]);
+  }, [selectedItems, mastery, omitN, recallIds]);
 
   const clampRange = (len: number, start: number, end: number) => {
     if (len <= 0) return { start: 0, end: 0 };
@@ -192,9 +200,15 @@ export default function PrepareReadPage() {
       toast.message("没有可背诵的条文");
       return;
     }
+    const nextRecall = active.recallItemIds?.filter((id) =>
+      remaining.some((item) => item.id === id),
+    );
     const nextActive: ActiveRecite = {
       ...active,
       items: remaining,
+      ...(nextRecall && nextRecall.length > 0
+        ? { recallItemIds: nextRecall }
+        : { recallItemIds: undefined }),
     };
     setActiveRecite(nextActive);
     router.push("/recite");
@@ -259,7 +273,10 @@ export default function PrepareReadPage() {
                     #{item.no ?? item.id}
                     {item.chapter ? ` · ${item.chapter}` : ""}
                   </p>
-                  <ClauseBlock item={item} />
+                  <ClauseBlock
+                    item={item}
+                    recall={Boolean(active.recallItemIds?.includes(item.id))}
+                  />
                 </article>
               ))}
             </div>
@@ -270,6 +287,7 @@ export default function PrepareReadPage() {
           ? active.items.map((item, index) => {
               const inRange = index >= lo && index <= hi;
               const willOmit = inRange && omittedIds.has(item.id);
+              const isRecall = Boolean(active.recallItemIds?.includes(item.id));
               return (
                 <article
                   key={item.id}
@@ -319,11 +337,11 @@ export default function PrepareReadPage() {
                         本次省略多次背会条辩
                       </summary>
                       <div className="mt-2">
-                        <ClauseBlock item={item} />
+                        <ClauseBlock item={item} recall={isRecall} />
                       </div>
                     </details>
                   ) : (
-                    <ClauseBlock item={item} />
+                    <ClauseBlock item={item} recall={isRecall} />
                   )}
                 </article>
               );
@@ -334,7 +352,10 @@ export default function PrepareReadPage() {
                   #{item.no ?? item.id}
                   {item.chapter ? ` · ${item.chapter}` : ""}
                 </p>
-                <ClauseBlock item={item} />
+                <ClauseBlock
+                  item={item}
+                  recall={Boolean(active.recallItemIds?.includes(item.id))}
+                />
               </article>
             ))}
       </div>

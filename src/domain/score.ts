@@ -1,5 +1,11 @@
 import DiffMatchPatch from "diff-match-patch";
 import { normalizeText, splitSentences } from "@/domain/normalize";
+import {
+  enumeratePassageForms,
+  listNormalizedForms,
+  listPlainForms,
+  stripMarkers,
+} from "@/domain/textVariant";
 import type {
   ComparePart,
   CorpusItem,
@@ -18,7 +24,14 @@ export type PassageSegment = {
   sentences: string[];
 };
 
-export function buildPassage(items: CorpusItem[]): {
+function sentencesOf(item: CorpusItem): string[] {
+  return splitSentences(stripMarkers(item.text));
+}
+
+export function buildPassage(
+  items: CorpusItem[],
+  plainForms?: string[],
+): {
   normalized: string;
   segments: PassageSegment[];
 } {
@@ -26,14 +39,19 @@ export function buildPassage(items: CorpusItem[]): {
   let cursor = 0;
   let normalized = "";
 
-  for (const item of items) {
-    const n = normalizeText(item.text).normalized;
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    const plain =
+      plainForms?.[i] ??
+      listPlainForms(item.text)[0] ??
+      stripMarkers(item.text);
+    const n = normalizeText(plain).normalized;
     segments.push({
       item,
       start: cursor,
       end: cursor + n.length,
       normalized: n,
-      sentences: splitSentences(item.text),
+      sentences: sentencesOf(item),
     });
     normalized += n;
     cursor += n.length;
@@ -59,7 +77,11 @@ function overlapSentence(
   return hits;
 }
 
-function pushPart(parts: ComparePart[], kind: ComparePart["kind"], text: string) {
+function pushPart(
+  parts: ComparePart[],
+  kind: ComparePart["kind"],
+  text: string,
+) {
   if (!text) return;
   const last = parts[parts.length - 1];
   if (last && last.kind === kind) {
@@ -69,50 +91,43 @@ function pushPart(parts: ComparePart[], kind: ComparePart["kind"], text: string)
   parts.push({ kind, text });
 }
 
-export type ScoreInput = {
-  items: CorpusItem[];
-  draft: string;
-  revealed: Set<string>;
-  selfMarked?: Set<string>;
-  mode: "write" | "recall" | "voice";
-};
-
-export function scorePassage(input: ScoreInput): ItemSessionResult[] {
-  const { items, draft, revealed, selfMarked, mode } = input;
-
-  if (mode === "recall") {
-    return items.map((item) => {
-      const sentences = splitSentences(item.text);
-      const hintSpans: HintSpan[] = [];
-      const errorSpans: ErrorSpan[] = [];
-      let hintCount = 0;
-      sentences.forEach((text, sentenceIndex) => {
-        const key = `${item.id}:${sentenceIndex}`;
-        if (revealed.has(key)) {
-          hintCount += 1;
-          hintSpans.push({ itemId: item.id, sentenceIndex, text });
-        }
-        if (selfMarked?.has(key)) {
-          errorSpans.push({ itemId: item.id, kind: "missing", text });
-        }
-      });
-      return {
-        itemId: item.id,
-        originalText: item.text,
-        reached: true,
-        hintCount,
-        hintSpans,
-        errorSpans,
-        compareParts: [{ kind: "same", text: normalizeText(item.text).normalized }],
-        alignmentRate: 0,
-        perfect: false,
-        selfAssessed: true,
-      };
-    });
+function alignmentEqualCount(passageNorm: string, draftNorm: string): number {
+  const diffs = dmp.diff_main(passageNorm, draftNorm);
+  dmp.diff_cleanupSemantic(diffs);
+  let equal = 0;
+  for (const [type, text] of diffs) {
+    if (type === DiffMatchPatch.DIFF_EQUAL) equal += text.length;
   }
+  return equal;
+}
 
-  const passage = buildPassage(items);
-  const draftNorm = normalizeText(draft).normalized;
+function pickBestPlainForms(items: CorpusItem[], draftNorm: string): string[] {
+  const combos = enumeratePassageForms(items.map((i) => i.text));
+  if (combos.length === 0) {
+    return items.map((i) => stripMarkers(i.text));
+  }
+  let best = combos[0];
+  let bestScore = -1;
+  for (const combo of combos) {
+    const passageNorm = combo
+      .map((plain) => normalizeText(plain).normalized)
+      .join("");
+    const score = alignmentEqualCount(passageNorm, draftNorm);
+    if (score > bestScore) {
+      bestScore = score;
+      best = combo;
+    }
+  }
+  return best;
+}
+
+function scoreAgainstPassage(
+  items: CorpusItem[],
+  plainForms: string[],
+  draftNorm: string,
+  revealed: Set<string>,
+): ItemSessionResult[] {
+  const passage = buildPassage(items, plainForms);
   const diffs = dmp.diff_main(passage.normalized, draftNorm);
   dmp.diff_cleanupSemantic(diffs);
 
@@ -162,10 +177,7 @@ export function scorePassage(input: ScoreInput): ItemSessionResult[] {
         }
         if (oi === segment.end) owner = i;
       }
-      if (
-        oi === passage.normalized.length &&
-        passage.segments.length > 0
-      ) {
+      if (oi === passage.normalized.length && passage.segments.length > 0) {
         owner = passage.segments.length - 1;
       }
       pushPart(compareBySegment[owner], "extra", text);
@@ -218,8 +230,7 @@ export function scorePassage(input: ScoreInput): ItemSessionResult[] {
     for (const extra of extras) {
       const belongsHere =
         (extra.at >= segment.start && extra.at < segment.end) ||
-        (extra.at === segment.end &&
-          segment.end === passage.normalized.length);
+        (extra.at === segment.end && segment.end === passage.normalized.length);
       if (!belongsHere) continue;
       errorSpans.push({
         itemId: segment.item.id,
@@ -257,4 +268,108 @@ export function scorePassage(input: ScoreInput): ItemSessionResult[] {
       selfAssessed: false,
     };
   });
+}
+
+function scoreOneItem(params: {
+  item: CorpusItem;
+  draft: string;
+  revealed: Set<string>;
+}): ItemSessionResult {
+  const { item, draft, revealed } = params;
+  const draftNorm = normalizeText(draft).normalized;
+  const forms = listNormalizedForms(item.text);
+  const plainForms = listPlainForms(item.text);
+  let bestPlain = plainForms[0] ?? stripMarkers(item.text);
+  let bestEqual = -1;
+  for (let i = 0; i < forms.length; i += 1) {
+    const eq = alignmentEqualCount(forms[i], draftNorm);
+    if (eq > bestEqual) {
+      bestEqual = eq;
+      bestPlain = plainForms[i] ?? bestPlain;
+    }
+  }
+  return scoreAgainstPassage([item], [bestPlain], draftNorm, revealed)[0];
+}
+
+export type ScoreInput = {
+  items: CorpusItem[];
+  draft: string;
+  /** 逐条默写时与 items 对齐；优先于整篇 draft */
+  drafts?: string[];
+  revealed: Set<string>;
+  selfMarked?: Set<string>;
+  mode: "write" | "recall" | "voice";
+};
+
+export function scorePassage(input: ScoreInput): ItemSessionResult[] {
+  const { items, draft, drafts, revealed, selfMarked, mode } = input;
+
+  if (mode === "recall") {
+    return items.map((item) => {
+      const sentences = sentencesOf(item);
+      const hintSpans: HintSpan[] = [];
+      const errorSpans: ErrorSpan[] = [];
+      let hintCount = 0;
+      sentences.forEach((text, sentenceIndex) => {
+        const key = `${item.id}:${sentenceIndex}`;
+        if (revealed.has(key)) {
+          hintCount += 1;
+          hintSpans.push({ itemId: item.id, sentenceIndex, text });
+        }
+        if (selfMarked?.has(key)) {
+          errorSpans.push({ itemId: item.id, kind: "missing", text });
+        }
+      });
+      return {
+        itemId: item.id,
+        originalText: item.text,
+        reached: true,
+        hintCount,
+        hintSpans,
+        errorSpans,
+        compareParts: [
+          {
+            kind: "same",
+            text: normalizeText(stripMarkers(item.text)).normalized,
+          },
+        ],
+        alignmentRate: 0,
+        perfect: false,
+        selfAssessed: true,
+      };
+    });
+  }
+
+  if (drafts && drafts.length === items.length) {
+    return items.map((item, i) =>
+      scoreOneItem({ item, draft: drafts[i] ?? "", revealed }),
+    );
+  }
+
+  const draftNorm = normalizeText(draft).normalized;
+  const plainForms = pickBestPlainForms(items, draftNorm);
+  return scoreAgainstPassage(items, plainForms, draftNorm, revealed);
+}
+
+/** 判断 draft 是否更像 other 而非 self（顺序纠正） */
+export function looksMoreLikeOther(params: {
+  draft: string;
+  selfText: string;
+  otherText: string;
+}): boolean {
+  const draftNorm = normalizeText(params.draft).normalized;
+  if (!draftNorm) return false;
+  const selfBest = Math.max(
+    0,
+    ...listNormalizedForms(params.selfText).map((f) =>
+      alignmentEqualCount(f, draftNorm),
+    ),
+  );
+  const otherBest = Math.max(
+    0,
+    ...listNormalizedForms(params.otherText).map((f) =>
+      alignmentEqualCount(f, draftNorm),
+    ),
+  );
+  return otherBest > selfBest && otherBest >= Math.ceil(draftNorm.length * 0.6);
 }

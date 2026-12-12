@@ -242,6 +242,8 @@ export function applyFreshSubmission(params: {
   results: ItemSessionResult[];
   /** 本课实际背诵条目（可含先读「再加一条」）；缺省则按每日额度取今日新条 */
   sessionItems?: CorpusItem[];
+  /** 召回条不计入课表推进 / pending / 完成判定 */
+  recallItemIds?: Iterable<string>;
   /** 篇章选篇开练：保留其它篇的顺延条 */
   chapterKey?: string;
   day?: string;
@@ -255,11 +257,13 @@ export function applyFreshSubmission(params: {
       schedule,
       chapterKey: params.chapterKey,
     });
+  const recall = new Set(params.recallItemIds ?? []);
+  const freshForSchedule = fresh.filter((item) => !recall.has(item.id));
   const reachedIds = new Set(
     params.results.filter((r) => r.reached).map((r) => r.itemId),
   );
-  const sessionIds = new Set(fresh.map((item) => item.id));
-  const sessionPending = fresh
+  const sessionIds = new Set(freshForSchedule.map((item) => item.id));
+  const sessionPending = freshForSchedule
     .filter((item) => !reachedIds.has(item.id))
     .map((item) => item.id);
   // 选篇开练时，其它篇的 pending 继续保留
@@ -269,12 +273,13 @@ export function applyFreshSubmission(params: {
   const pendingItemIds = [...keptPending, ...sessionPending];
 
   let nextItemIndex = schedule.nextItemIndex;
-  for (const item of fresh) {
+  for (const item of freshForSchedule) {
     const idx = params.corpus.items.findIndex((it) => it.id === item.id);
     if (idx >= nextItemIndex) nextItemIndex = idx + 1;
   }
 
-  const sessionComplete = sessionPending.length === 0 && fresh.length > 0;
+  const sessionComplete =
+    sessionPending.length === 0 && freshForSchedule.length > 0;
   let streak = schedule.streak;
   if (sessionComplete) {
     if (schedule.lastFreshDay) {
@@ -301,7 +306,7 @@ export function applyFreshSubmission(params: {
   return syncActivePushChapterOnFresh({
     schedule: nextSchedule,
     corpus: params.corpus,
-    sessionItems: fresh,
+    sessionItems: freshForSchedule,
     chapterKey: params.chapterKey,
   });
 }

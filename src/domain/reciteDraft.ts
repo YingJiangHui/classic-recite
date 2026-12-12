@@ -1,4 +1,5 @@
 import type { ActiveRecite } from "@/lib/sessionDraft";
+import type { WriteLayout } from "@/domain/writeLayout";
 import type { ReciteMode } from "@/types/corpus";
 
 export type ReciteDraftType = "learn" | "review" | "full" | "scope";
@@ -12,6 +13,9 @@ export type ReciteDraft = {
   active: ActiveRecite;
   mode: ReciteMode;
   draft: string;
+  /** 逐条布局草稿，与 active.items 对齐 */
+  drafts?: string[];
+  writeLayout?: WriteLayout;
   revealed: string[];
   selfMarked: string[];
   recallDone: boolean;
@@ -34,11 +38,13 @@ export function reciteDraftId(
 
 export function isDraftWorthSaving(params: {
   draft: string;
+  drafts?: string[];
   revealed: Iterable<string>;
   selfMarked: Iterable<string>;
   recallDone: boolean;
 }): boolean {
   if (params.draft.trim() !== "") return true;
+  if (params.drafts?.some((d) => d.trim() !== "")) return true;
   if (params.recallDone) return true;
   for (const _ of params.revealed) return true;
   for (const _ of params.selfMarked) return true;

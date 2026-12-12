@@ -26,6 +26,8 @@ export type ActiveRecite = {
   chapterKeys?: string[];
   /** 自动复习任务来源（提交时清周 pending 等） */
   reviewSource?: ReviewSource;
+  /** 今日课召回的前一条 id（必背、不参与可省略） */
+  recallItemIds?: string[];
 };
 
 const KEY = "corpus-recite:active";

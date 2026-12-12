@@ -127,7 +127,18 @@ for (const ch of chapters.slice(startIdx)) {
   }
 }
 
+/** 异文：方N。整段可删；第18条 佳↔仁 */
+function applyVariantMarkers(text) {
+  let next = text.replace(
+    /(方[一二三四五六七八九十百零〇0-9]+。)/g,
+    (fang) => `${fang}#{${[...fang].length}-}`,
+  );
+  next = next.replace(/杏子佳。六。/, "杏子佳#{1>仁}。六。");
+  return next;
+}
+
 for (const item of items) {
+  item.text = applyVariantMarkers(item.text);
   if (item.formulas?.length) withFormula += 1;
 }
 

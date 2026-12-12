@@ -40,7 +40,11 @@ export function normalizeText(raw: string): NormalizedText {
 
 /** Split an item by punctuation into short sentences, keeping punctuation with each piece. */
 export function splitSentences(text: string): string[] {
-  const parts = text.match(/[^。！？；，、：:；;,.!?]+[。！？；，、：:；;,.!?]?/gu);
-  if (!parts) return text.trim() ? [text.trim()] : [];
+  // 去掉异文标记再分句，避免 #{} 干扰
+  const cleaned = text.replace(/#\{\d+>[^}]+\}|#\{\d+-\}/g, "");
+  const parts = cleaned.match(
+    /[^。！？；，、：:；;,.!?]+[。！？；，、：:；;,.!?]?/gu,
+  );
+  if (!parts) return cleaned.trim() ? [cleaned.trim()] : [];
   return parts.map((p) => p.trim()).filter(Boolean);
 }

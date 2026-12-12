@@ -36,6 +36,7 @@ import {
   type ReciteDraft,
   type ReciteDraftType,
 } from "@/domain/reciteDraft";
+import { withRecallPrevItem } from "@/domain/recallPrev";
 import {
   clearFreshChapterPick,
   getFreshChapterPick,
@@ -281,12 +282,16 @@ export default function TodayPage() {
         return;
       }
       const useChapter = divisionMode === "chapter" && Boolean(selectedChapter);
+      const recalled = withRecallPrevItem(corpus, freshItems);
       // 选篇：池=整篇；未选篇：不限池（按全书下一条再加），避免池=本课导致「再加一条」灰掉
       setActiveRecite({
         corpusId: corpus.id,
         kind: "fresh",
         mode: "write",
-        items: freshItems,
+        items: recalled.items,
+        ...(recalled.recallItemIds.length > 0
+          ? { recallItemIds: recalled.recallItemIds }
+          : {}),
         ...(useChapter
           ? {
               poolItemIds: chapterPool.map((item) => item.id),

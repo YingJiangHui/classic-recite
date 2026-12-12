@@ -37,15 +37,24 @@ export function applyLeadingOmit(
   mastery: ItemMastery[],
   n: OmitMasteredStreakDays,
   skipOmit: boolean,
+  recallItemIds?: Iterable<string>,
 ): { omitted: CorpusItem[]; remaining: CorpusItem[] } {
   if (skipOmit || items.length === 0) {
     return { omitted: [], remaining: items };
   }
-  const lead = leadingOmitCount(items, mastery, n);
-  // 不可把整课全部省略光：至少留 1 条
-  const omitN = lead >= items.length ? Math.max(0, items.length - 1) : lead;
+  const recall = new Set(recallItemIds ?? []);
+  // 召回条固定留在队首，不参与省略
+  let head = 0;
+  while (head < items.length && recall.has(items[head].id)) head += 1;
+  const keptHead = items.slice(0, head);
+  const rest = items.slice(head);
+  if (rest.length === 0) {
+    return { omitted: [], remaining: items };
+  }
+  const lead = leadingOmitCount(rest, mastery, n);
+  const omitN = lead >= rest.length ? Math.max(0, rest.length - 1) : lead;
   return {
-    omitted: items.slice(0, omitN),
-    remaining: items.slice(omitN),
+    omitted: rest.slice(0, omitN),
+    remaining: [...keptHead, ...rest.slice(omitN)],
   };
 }
